@@ -102,8 +102,8 @@ descriptor seal's `"chunky image descriptor v2"` prefix) -- was confirmed, not a
 | [`lib/format2.h`](../lib/format2.h) / [`lib/format2.c`](../lib/format2.c) | This integration: `format2_plan_begin/_walk`, `format2_manifest_begin/_walk` |
 | [`tests/format2_test.c`](../tests/format2_test.c) | Golden vectors (plan, manifest, steps, entries incl. real WRITE hash checks) + refusal-stage negatives + step order + chunk-hash verification (WRITE/COPY, synthetic + mocked ACTIVE) + range/data-length cases |
 | [`tests/case_format2.sh`](../tests/case_format2.sh) | Runs `make test-format2`; picked up automatically by `tests/run_all.sh`'s `case_*.sh` glob |
-| `Makefile` (`test-format2` target, additive) | The single source of truth for the build command above: `$(CC) $(CFLAGS)` plus `-Werror -pedantic -Wconversion -Wsign-conversion`, under ASan/UBSan like `test-compress`, no `$(GEOM_H)` dependency (format 2 doesn't need a geometry) |
-| `.github/workflows/poc-tests.yml` (additive: one step, two trigger paths) | `make test-format2` as its own CI step, alongside `make test-compress`; `rust/**` and `SPEC.md` added to the path triggers so a vendor-only change still runs CI |
+| `Makefile` (`test-format2` target, additive) | The single source of truth for the build command above: `$(CC) $(CFLAGS)` plus `-Werror -pedantic -Wconversion -Wsign-conversion`, under ASan/UBSan, no `$(GEOM_H)` dependency (format 2 doesn't need a geometry) |
+| `.github/workflows/poc-tests.yml` (additive: one step, two trigger paths) | `make test-format2` as its own CI step; `rust/**` and `SPEC.md` added to the path triggers so a vendor-only change still runs CI |
 | [`tools/format2.c`](../tools/format2.c) | Standalone CLI, two subcommands (`dump`, `check`): `dump` writes `golden.h`'s vectors to real `.bin` files; `check` runs a plan file through `format2_plan_begin`/`_walk`, printing each accepted step and the exact refusal if one fails (`make format2-tools`, see below) |
 
 ## Building it
