@@ -123,6 +123,27 @@ $(BUILD)/auth_test: tests/auth_test.c $(MWOBJ)/flash_file.o $(MWOBJ)/host.o $(LI
 FMT_C      := rust/chunky_format/c
 FMT_CFLAGS := -Werror -pedantic -Wconversion -Wsign-conversion
 
+# dist: a standalone bundle of lib/ for someone else's firmware/app
+# (docs/INTEGRATION.md): build/dist/chunky/lib/libchunky.a plus every header
+# a caller needs in one include/ dir -- lib/'s own headers, the
+# DEVICE-generated geometry.h, and the vendored chunky_format.h -- so
+# linking it from outside this tree is one -I plus one -l.
+DIST_DIR    := $(BUILD)/dist/chunky
+LIBCHUNKY   := $(DIST_DIR)/lib/libchunky.a
+LIB_HEADERS := $(LIB)/flash.h $(LIB)/flash_port.h $(LIB)/device.h $(LIB)/bootloader.h \
+               $(LIB)/stats.h $(LIB)/util.h $(LIB)/sha256.h $(LIB)/protocol.h \
+               $(LIB)/format2.h $(LIB)/format2_geom.h $(LIB)/format2_image.h \
+               $(LIB)/format2_plan.h $(LIB)/format2_manifest.h
+
+$(LIBCHUNKY): $(LIBCB) $(LIB_HEADERS) $(GEOM_H) $(FMT_C)/chunky_format.h
+	mkdir -p $(DIST_DIR)/lib $(DIST_DIR)/include
+	cp $(LIBCB) $(LIBCHUNKY)
+	cp $(LIB_HEADERS) $(GEOM_H) $(FMT_C)/chunky_format.h $(DIST_DIR)/include/
+	echo 'DEVICE=$(DEVICE) ERASE_SIZE=$(ERASE_SIZE) SECTOR_SIZE=$(SECTOR_SIZE)' >$(DIST_DIR)/BUILD_INFO.txt
+
+dist: $(LIBCHUNKY)
+	@echo "dist: $(DIST_DIR) (lib/libchunky.a + include/, built for DEVICE=$(DEVICE))"
+
 # format2_test feeds lib/format2.c every shorter prefix of the golden
 # vectors: under ASan/UBSan, so a read past one fails
 $(BUILD)/format2_test: tests/format2_test.c $(LIB)/format2.c $(LIB)/format2.h $(LIB)/sha256.c $(LIB)/sha256.h \
@@ -194,7 +215,7 @@ hooks:
 clean:
 	rm -rf $(BUILD) run
 
-.PHONY: all clean FORCE rust rust-test vectors example regen check-regen hooks
+.PHONY: all clean dist FORCE rust rust-test vectors example regen check-regen hooks
 FORCE:
 
 # must come after every explicit rule: an included .d file's first target

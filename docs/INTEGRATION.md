@@ -60,17 +60,33 @@ later, the `rust/` Cargo workspace that produces it) alongside your copy of `lib
 
 ## 4. Compile `lib/` into your firmware
 
-Every device build needs:
+`make dist` builds everything in steps 1-3 (for the one `device.toml` the `DEVICE=` build variable
+names) and packages it: `build/dist/chunky/lib/libchunky.a`, plus every header a caller needs --
+`lib/`'s own, the generated `geometry.h`, and the vendored `chunky_format.h` -- flattened into
+`build/dist/chunky/include/`. Linking it from a separate project is one `-I`/`-L`/`-l`:
+
+```sh
+make DEVICE=yourpart dist
+cc ... -I build/dist/chunky/include your_firmware.c -L build/dist/chunky/lib -lchunky
+```
+
+Verified end to end for this doc: a standalone program outside this repo, implementing only the three
+`plat_flash_*` functions, built and ran against exactly that `-I`/`-L`/`-lchunky` with no other path into
+this tree.
+
+If you'd rather compile the sources into your own build system directly instead of linking the archive,
+`make dist`'s own rule in the `Makefile` (the `$(LIBCHUNKY)` target) is the authoritative file list; as of
+this writing that's:
 
 ```
 util.c sha256.c flash.c bootloader.c device.c
 format2.c format2_geom.c format2_image.c format2_plan.c format2_manifest.c
 ```
 
-compiled with your generated `geometry.h` and `chunky_format.h` on the include path (this repo's
-`Makefile` rule: `-iquote lib -iquote build/device -iquote rust/chunky_format/c`). Link it as a static
-archive or drop the object files straight into your firmware image; there's no shared umbrella header,
-include `flash.h`, `device.h`, `bootloader.h` and `stats.h` for the pieces you call directly.
+compiled with your generated `geometry.h` and `chunky_format.h` on the include path (this repo's own
+rule: `-iquote lib -iquote build/device -iquote rust/chunky_format/c`). Either way, there's no shared
+umbrella header; include `flash.h`, `device.h`, `bootloader.h` and `stats.h` for the pieces you call
+directly.
 
 `lib/` links nothing from libc but `memcpy`, `memset` and `vsnprintf`, plus the three `plat_flash_*`
 functions from step 2 -- confirmed by grepping `lib/*.c` for everything else in this doc's own repo, not
