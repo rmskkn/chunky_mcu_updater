@@ -8,6 +8,8 @@ name       = "STM32F103CB"
 flash_base = 0x08000000      # where flash sits in the address map
 flash_size = "128K"
 erase_size = "1K"            # minimum erasable unit: one page (RM0008)
+# product_id (optional, u32, SPEC.md 4.1/section 2): unset here, so the generator defaults to FNV-1a32 of part.name above.
+# product_id = 0x12345678
 
 # PM0075: one program per half-word after an erase, except that 0x0000 may
 # always be written regardless of the half-word's current content.
@@ -31,7 +33,7 @@ sha256_cyc_b = 25.0          # SHA-256 cycles per byte, software
 [update]
 sector_size = "1K"           # delta unit: hashed, diffed, sent, compressed
 
-# The map, in address order (DESIGN.md section 2). Sizes are bytes or K/M,
+# The map, in address order (docs/DESIGN.md section 2). Sizes are bytes or K/M,
 # rounded up to whole erase units. "rest/N" is an equal 1/N share of what
 # is left after the fixed regions, rounded down to the region's alignment;
 # rest regions come last. align = "sector" starts a region on a sector

@@ -5,7 +5,7 @@
 /* Device-time instrumentation shared by the update session (device.h) and
  * the bootloader (bootloader.h), so neither includes the other. */
 
-/* ECDSA costs are the figures DESIGN.md section 10 budgets, not measurements;
+/* ECDSA costs are the figures docs/DESIGN.md section 10 budgets, not measurements;
  * the host models a real signature it never actually computes. */
 #define ECDSA_SIGN_MS   250.0
 #define ECDSA_VERIFY_MS 300.0
