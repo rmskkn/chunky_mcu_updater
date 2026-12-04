@@ -2,7 +2,6 @@
 #include "server_session.h"
 #include "cli.h"
 #include "host.h"
-#include "lz4.h"
 #include "frame.h"
 #include "format2_geom.h"
 #include "util.h"
@@ -70,8 +69,6 @@ static void session(plat_io_t *io)
 
 int main(int argc, char **argv)
 {
-    if (lz4_register() < 0) { cli_fail("cannot register the LZ4 compressors"); return 1; }
-
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--port") && i + 1 < argc)        opt_port = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--image") && i + 1 < argc)  opt_image = argv[++i];

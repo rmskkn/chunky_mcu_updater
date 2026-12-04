@@ -34,15 +34,13 @@ for the PoC's own map of the demo flow):
   `bootloader.c/h` (the bootloader's apply/verify/trial boot/unroll/revert;
   includes no session or protocol code), `stats.h` (`device_stats_t`, shared
   by both; `clock_ms` is the caller's), `protocol.h` (the pure wire
-  protocol), `compress.c/h` (registry only, no compressor built in),
-  `sha256.c/h`, `util.c/h` (CRC-32, `cb_err_t`, log sink).
+  protocol), `sha256.c/h`, `util.c/h` (CRC-32, `cb_err_t`, log sink).
 - `middleware/` — everything between the core and a host program:
   `frame.c/h` and `platform_io.h` (framing over the transport seam),
   `client_session.c/h` and `server_session.c/h` (each side's session over a
   framed link), `flash_file.c/h` (the mmap'd-file flash port: create,
   provision, install the factory image, open by path), `host.c/h` (files,
-  randomness, clock, environment), `lz4.c/h` (liblz4 binding;
-  `lz4_register()`).
+  randomness, clock, environment).
 - `platform/` — the POSIX transport: TCP behind `plat_io_t`.
 - `device/` — device catalog, one dir per part: `<part>/device.toml`
   (flash size, erase unit, map of bootloader/identity/meta/slot A/slot B,
@@ -58,9 +56,9 @@ Errors: nothing exits on an error. Fallible calls return `-1` (or a
 negative/`DEV_*` code) with the reason in a `cb_err_t` (`lib/util.h`),
 `flash_t.err`, or a `why` string; only a CLI's `main()` turns a failure into
 an exit status. There is no `die()`; don't add one.
-- `tests/` — `case_*.sh` integration cases plus `compress_test.c`
-  (ASan/UBSan decoder test) and `auth_test.c` (drives the session and the
-  bootloader with forged messages; run by `case_auth.sh`); `run_all.sh` /
+- `tests/` — `case_*.sh` integration cases plus `auth_test.c` (drives the
+  session and the bootloader with forged messages; run by `case_auth.sh`);
+  `run_all.sh` /
   `run_matrix.sh` drive them.
 - `SPEC.md`, `rust/` — format 2 in octets, and its Rust types: `rust/chunky_format` (the types, the golden
   `vectors/`, the generated C reader `c/chunky_format.h` with its stamp, `c/test.c` and the example

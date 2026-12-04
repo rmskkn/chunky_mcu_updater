@@ -16,11 +16,6 @@
 /* last_result codes reported back in HELLO */
 enum { RES_NONE = 0, RES_OK, RES_VERIFY_FAILED, RES_FLASH_FAIL, RES_TRIAL_FAILED };
 
-/* Sector encodings (STEP_WRITE_END.compress), DESIGN.md 17.2.
- * 3..COMPRESS_MAX_ID are free for compressors registered by the integrator. */
-enum { COMPRESS_RAW = 0, COMPRESS_LZ4 = 1, COMPRESS_LZ4_DICT = 2 };
-#define COMPRESS_MAX_ID 15
-
 /* Slot ids, DESIGN.md section 2: exactly two application slots, A and B.
  * Wire-level and geometry-independent -- unlike sector_idx_t, this never
  * grows with the partition, so it lives here rather than in flash.h.

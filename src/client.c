@@ -12,7 +12,6 @@
 #include "format2_image.h"
 #include "format2_manifest.h"
 #include "host.h"
-#include "lz4.h"
 #include "sha256.h"
 #include "util.h"
 #include "platform_posix.h"
@@ -264,7 +263,6 @@ int main(int argc, char **argv)
 {
     int opt_boot_only = 0, opt_confirm_only = 0, opt_no_confirm = 0, opt_session_only = 0;
     g_stats.clock_ms = now_ms;
-    if (lz4_register() < 0) { cli_fail("cannot register the LZ4 decoders"); return 1; }
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--flash") && i + 1 < argc)           opt_flash = argv[++i];
         else if (!strcmp(argv[i], "--host") && i + 1 < argc)       opt_host = argv[++i];

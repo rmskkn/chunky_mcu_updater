@@ -21,7 +21,6 @@ override CFLAGS += $(if $(SECTOR_HASH_LEN),-DCB_SECTOR_HASH_LEN=$(SECTOR_HASH_LE
 GEN_ARGS    := $(if $(ERASE_SIZE),--erase-size $(ERASE_SIZE)) \
                $(if $(SECTOR_SIZE),--sector-size $(SECTOR_SIZE))
 
-# -iquote, not -I: middleware/lz4.h must not shadow liblz4's <lz4.h>
 BUILD   := build
 SRC     := src
 LIB     := lib
@@ -35,7 +34,7 @@ MEM_LD  := $(GEN_DIR)/memory.ld
 # lib/: the core, sees only itself and the generated geometry; any outside header here is a build error.
 LIB_SRC := $(LIB)/util.c $(LIB)/sha256.c $(LIB)/flash.c \
            $(LIB)/bootloader.c $(LIB)/device.c \
-           $(LIB)/compress.c $(LIB)/format2.c $(LIB)/format2_geom.c \
+           $(LIB)/format2.c $(LIB)/format2_geom.c \
            $(LIB)/format2_image.c $(LIB)/format2_plan.c $(LIB)/format2_manifest.c
 LIB_OBJ := $(LIB_SRC:$(LIB)/%.c=$(OBJ)/%.o)
 LIBCB   := $(BUILD)/libcb.a
@@ -45,10 +44,9 @@ PLATOBJ  := $(OBJ)/plat
 PLAT_OBJ := $(PLATOBJ)/platform_posix.o
 
 # middleware/: what carries the core between a device and a server on a
-# host: framing, both sessions, the file-backed flash port, host services,
-# and the LZ4 binding
+# host: framing, both sessions, the file-backed flash port, host services
 MWOBJ     := $(OBJ)/mw
-MW_COMMON := $(MWOBJ)/frame.o $(MWOBJ)/host.o $(MWOBJ)/lz4.o
+MW_COMMON := $(MWOBJ)/frame.o $(MWOBJ)/host.o
 MW_DEV    := $(MWOBJ)/flash_file.o $(MWOBJ)/client_session.o
 MW_SRV    := $(MWOBJ)/server_session.o
 MW_OBJ    := $(MW_COMMON) $(MW_DEV) $(MW_SRV)
@@ -100,10 +98,10 @@ $(LIBCB): $(LIB_OBJ) | $(BUILD)
 
 # $(MWOBJ)/flash_file.o: cb-server never opens a device, but it's linked in anyway to resolve flash_* symbols that format2_plan.c's translation unit (pulled in by server_session.c) needs.
 $(BUILD)/cb-server: $(SRV_OBJ) $(MW_SRV) $(MWOBJ)/flash_file.o $(MW_COMMON) $(PLAT_OBJ) $(LIBCB) | $(BUILD)
-	$(CC) $(CFLAGS) -o $@ $^ -llz4
+	$(CC) $(CFLAGS) -o $@ $^
 
 $(BUILD)/cb-client: $(CLI_OBJ) $(MW_DEV) $(MW_COMMON) $(PLAT_OBJ) $(LIBCB) | $(BUILD)
-	$(CC) $(CFLAGS) -o $@ $^ -llz4
+	$(CC) $(CFLAGS) -o $@ $^
 
 # inspection only: no link, no compressor
 $(BUILD)/cb-flash: $(FLS_OBJ) $(MWOBJ)/flash_file.o $(MWOBJ)/host.o $(LIBCB) | $(BUILD)
@@ -116,13 +114,6 @@ $(BUILD)/auth_test: tests/auth_test.c $(MWOBJ)/flash_file.o $(MWOBJ)/host.o $(LI
 		tests/auth_test.c $(MWOBJ)/flash_file.o $(MWOBJ)/host.o $(LIBCB)
 
 # the decoder eats unchecked bytes: test it under ASan/UBSan
-$(BUILD)/compress_test: tests/compress_test.c $(LIB)/compress.c $(MW)/lz4.c $(GEOM_H) | $(BUILD)
-	$(CC) $(CFLAGS) -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
-		-iquote $(LIB) -iquote $(MW) -iquote $(GEN_DIR) -o $@ tests/compress_test.c $(LIB)/compress.c $(MW)/lz4.c -llz4
-
-# link_order=0: a preloaded library in the environment would stop ASan starting
-test-compress: $(BUILD)/compress_test
-	ASAN_OPTIONS=verify_asan_link_order=0 $(BUILD)/compress_test
 
 # rust/chunky_format/c: the generated C99 reader for chunky's format 2 (SPEC.md),
 # vendored unmodified from github.com/rmskkn/chunky_mcu_updater PR #5. Needs no
@@ -133,7 +124,7 @@ FMT_C      := rust/chunky_format/c
 FMT_CFLAGS := -Werror -pedantic -Wconversion -Wsign-conversion
 
 # format2_test feeds lib/format2.c every shorter prefix of the golden
-# vectors: under ASan/UBSan, like compress_test, so a read past one fails
+# vectors: under ASan/UBSan, so a read past one fails
 $(BUILD)/format2_test: tests/format2_test.c $(LIB)/format2.c $(LIB)/format2.h $(LIB)/sha256.c $(LIB)/sha256.h \
                       $(FMT_C)/chunky_format.h $(FMT_C)/golden.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) $(FMT_CFLAGS) -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -203,7 +194,7 @@ hooks:
 clean:
 	rm -rf $(BUILD) run
 
-.PHONY: all clean test-compress FORCE rust rust-test vectors example regen check-regen hooks
+.PHONY: all clean FORCE rust rust-test vectors example regen check-regen hooks
 FORCE:
 
 # must come after every explicit rule: an included .d file's first target
