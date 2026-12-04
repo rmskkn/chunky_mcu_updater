@@ -482,3 +482,11 @@ To settle with upstream before this draft is agreed:
    for no added integrity. For a metered link where failing early is worth the extra format, the offline option
    is a signed table of the target image's chunk hashes, root carried in the descriptor, checked against each
    chunk on arrival. That would be a new format number (layer 1), not a server-held key.
+7. **§6.1.1 items 3-4 (`TooManySteps`, `BodyLength`) need the device's own geometry** (`blocks`, `chunks`,
+   `chunk`) to check at all, which a decoder given only the plan buffer, with no geometry parameter, cannot do.
+   Every check downstream already bounds both: §5.4's strictly-increasing position caps real steps at
+   `blocks + chunks` on its own (a repeated or out-of-range position is `OutOfOrder`/`OutOfRange` long before
+   `step count` runs out), and a receiver that sizes its plan buffer to §6.1.1.4's own bound gets `BodyLength`
+   for free, as a buffer-capacity refusal, before any plan byte is even kept. Whether items 3-4 should stay a
+   required header-level refusal with their own named errors, or drop to "implementations MAY refuse this
+   early" given the downstream checks already bound both, is open.
