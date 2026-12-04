@@ -67,6 +67,12 @@ an exit status. There is no `die()`; don't add one.
   `make rust-test` say when it is stale.
 - `scripts/` — `lab.sh` (manual two-process demo), `run_demo.sh`
   (scripted walkthrough).
+- `integration_tests/` — `main.c` plus `case_lib_dist.sh`: a standalone
+  program and the script that compiles and runs it, proving `make lib`'s
+  `build/dist/chunky` bundle (docs/INTEGRATION.md) actually links and runs
+  outside this tree, with no `-I` into `lib/` or anywhere else here. A
+  sibling of `tests/`, not inside it, so it is not picked up by
+  `tests/run_all.sh`'s `case_*.sh` glob; run it directly.
 
 Build/run/test commands: see the `build` skill
 (`.claude/skills/build/SKILL.md`).

@@ -189,6 +189,12 @@ for yours and the planning logic carries over unchanged.
 ## 10. Sanity-check it before you trust any of it
 
 - `make test-format2`: the format-2 decoder against the vendored golden vectors, under ASan/UBSan.
+- `integration_tests/case_lib_dist.sh` (`main.c` alongside it): proof, not just description, that
+  `make lib`'s bundle actually links and runs outside this tree -- a standalone program implementing only
+  the three `plat_flash_*` functions, compiled with `-I`/`-L` pointed at `build/dist/chunky` alone,
+  running real `flash_program()`/`meta_store()`/`bootloader_boot()`/`meta_load()` calls through it. Not
+  picked up by `tests/run_all.sh` (it's a sibling of `tests/`, not inside it); run it directly. Point it
+  at your own `build/dist/<yourpart>` (or extend it) once you're linking your own geometry.
 - `tests/auth_test.c`: a template for your own forged-message tests -- it drives `device_session_feed()`
   and `bootloader_boot()` directly, message by message, forging what a real server never would (a bad
   descriptor seal, step reordering, a rollback attempt, a forged trial state) and checking the device
