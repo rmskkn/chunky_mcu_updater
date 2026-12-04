@@ -1,29 +1,28 @@
-# format 2 (SPEC.md): reading it from this tree, read-only
+# format 2 (SPEC.md): the wire format and session path this tree runs
 
-This is a plain record of what landed, for anyone orienting themselves later. The source files below are
-new; nothing in `lib/manifest.c`, `lib/plan.c`, `middleware/`, or `src/` was touched to add them. The
-`Makefile` and `.github/workflows/poc-tests.yml` *were* later given a `test-format2` target and CI step (see
-"Building it" and the Files table) -- additive lines only, nothing existing in either removed or changed.
+This is a plain record of what `lib/format2.h`/`lib/format2.c` are and check, for anyone orienting
+themselves later. Format 2 is this tree's only wire format and session path: the earlier hand-rolled
+manifest/plan/frame layout (`lib/manifest.c/h`, `lib/plan.c/h`, the pre-format2 `lib/protocol.h`) is deleted.
+`lib/device.c`, `lib/bootloader.c`, `middleware/server_session.c` and `middleware/client_session.c` carry no
+`2` suffix because they are the format2 implementation, not a parallel one living beside an older one.
 
 ## What this is, and what it is not
 
 [`SPEC.md`](../SPEC.md) and [`rust/chunky_format/c/chunky_format.h`](../rust/chunky_format/c/chunky_format.h)
 are vendored, byte-for-byte, from
 [romixlab/chunky_mcu_updater PR #5](https://github.com/rmskkn/chunky_mcu_updater/pull/5) (commit
-`e9eca9b595d1ae3520aca0741732563e6640851d`): the "format 2" wire contract -- a different, newer protocol
-than the one this repo implements today (`lib/manifest.h`'s `manifest_t`, `lib/plan.h`'s `plan_t`,
-`lib/protocol.h` -- DESIGN.md sections 4-6). The two are not byte-compatible and this integration does not
-try to make them so: `manifest_build()`, `plan_build()`, `bootloader_boot()` and everything that calls them
-are untouched and unaware format 2 exists.
+`e9eca9b595d1ae3520aca0741732563e6640851d`): the wire contract in prose, and the generated C99 reader with
+its length-checked views and field readers.
 
-[`lib/format2.h`](../lib/format2.h) / [`lib/format2.c`](../lib/format2.c) is new, additive code: a reader and
-verifier for format-2 buffers, built only on `chunky_format.h`'s length-checked views and the SHA-256 already
-in `lib/sha256.h`. Every field is read through a view, which checks that the bytes hold the whole value (an
+[`lib/format2.h`](../lib/format2.h) / [`lib/format2.c`](../lib/format2.c) is the low-level decoder and
+verifier everything else here builds on: built only on `chunky_format.h`'s views and the SHA-256 already in
+`lib/sha256.h`. Every field is read through a view, which checks that the bytes hold the whole value (an
 unknown scheme, op or entry tag refused) before a field can be read, so no read passes the end of the buffer
 it was given; `tests/format2_test.c` checks that on every shorter prefix of the golden plans and manifests,
-under ASan. It exists so a format-2 buffer -- a plan or manifest from a format-2-capable peer -- can be
-decoded and checked in this tree; it is not wired into `device.c`, `bootloader.c` or either session layer,
-and does not need to be to be useful (it also works as a one-off inspection/validation tool).
+under ASan. `lib/format2_plan.c` builds a plan and applies its steps to flash (`format2_plan_build()`,
+`format2_apply_step()`), `lib/format2_manifest.c` builds the device's manifest, and `lib/format2_image.c`
+lays out and verifies a slot's image; `lib/device.c`'s session and `lib/bootloader.c`'s apply/trial/revert
+call all three. What began as PR #6's read-only decoder is what every update actually runs on now.
 
 ## What `lib/format2.c` actually checks
 
@@ -67,8 +66,9 @@ data) and then stops at the first COPY.
 
 **Destination-blank and read-back-after-program.** SPEC.md 6.2's "the destination chunk reads blank"
 (`NotBlank`) and "read it back and check the hash" (`VerifyFailed`) both need DFU flash, which this decoder
-never touches. Those checks belong to whoever actually calls `flash_erase_block()`/`flash_program()` from
-`fn`'s callback.
+never touches by design -- those checks belong to whoever actually calls `flash_erase_block()`/
+`flash_program()` from `fn`'s callback. `lib/format2_plan.c`'s `format2_apply_step()` is that callback in
+this tree, and does both.
 
 ## Checked against the Rust reference implementation
 
@@ -167,13 +167,9 @@ is a COPY stops there with `FORMAT2_ENOACTIVE` rather than skipping the check, s
 long enough to cover every chunk a COPY step reads) and COPY steps are checked too, with a wrong
 source caught as `SourceMismatch`.
 
-## If this grows into real wire usage later
+## What this grew into
 
-The natural next boundary is wherever raw bytes first arrive -- a new transport/session path that speaks
-format 2, or (for the bootloader side) a staged plan read back from flash -- calling `format2_plan_begin()`
-right where `manifest_check()` is called today for the existing format, and `format2_plan_walk()`'s `fn`
-callback driving `flash_erase_block()`/`flash_program()` the way `bootloader.c`'s own apply loop does (with a
-real `format2_read_active_fn` reading ACTIVE, and the destination-blank/read-back checks SPEC.md 6.2 still
-needs added at that point, see above). That is a deliberate next step, not implied by anything added here: it
-needs an Ed25519 verify first, and a decision on how (or whether) format 2's manifest/plan shape replaces
-`manifest_t`/`plan_t` rather than living beside them.
+The decoder above is the base layer `lib/format2_plan.c`, `lib/format2_manifest.c` and `lib/format2_image.c`
+build on to plan, apply and verify a real update, wired into `lib/device.c`'s session and
+`lib/bootloader.c`'s apply/trial/revert. See those files and SPEC.md directly for the live session and
+apply path; this document stays scoped to `lib/format2.c`'s own decode/verify layer.

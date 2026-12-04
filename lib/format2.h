@@ -5,7 +5,13 @@
 
 #include "chunky_format.h"
 
-/* An independent reader/verifier for chunky's "format 2" wire contract:
+/* The low-level decoder/verifier for chunky's "format 2" wire contract -- the base layer everything
+ * else here builds on: lib/format2_plan.c builds a plan and applies its steps to flash,
+ * lib/format2_manifest.c builds the device's manifest, lib/format2_image.c lays out and verifies a
+ * slot's image, and lib/device.c's session and lib/bootloader.c's apply/trial/revert call all three.
+ * Format 2 is this tree's only wire format and session path: the earlier hand-rolled manifest/plan/
+ * frame layout (lib/manifest.c/h, lib/plan.c/h, the pre-format2 lib/protocol.h) is deleted.
+ *
  * SPEC.md (vendored at the repo root) is the spec in prose; chunky_format.h
  * (rust/chunky_format/c, generated and vendored unmodified from
  * github.com/romixlab/chunky_mcu_updater PR #5) holds the length-checked
@@ -17,15 +23,6 @@
  * confirmed against the vendored golden vectors (every WRITE's carried hash
  * equals the first 8 bytes of SHA-256 of its data, computed independently
  * while writing this module).
- *
- * This is new, additive code. Nothing in lib/manifest.c, lib/manifest.h,
- * lib/plan.h or lib/protocol.h is touched: the device's own wire format
- * (DESIGN.md sections 4-6) is a different, earlier layout and is not
- * byte-compatible with format 2 (no magic, no geometry id, no seal, a fixed
- * per-slot sector array instead of tagged variable-length entries). This
- * module exists to decode and verify format-2 buffers -- e.g. a plan or
- * manifest produced by a format-2-capable peer -- it does not replace
- * plan_build()/manifest_build() or feed bootloader_boot().
  *
  * Scope, read before wiring this into anything that flashes:
  *
@@ -46,16 +43,16 @@
  *   - What format2_plan_walk does NOT do, because it never touches DFU
  *     flash: SPEC.md 6.2's "destination chunk reads blank" (NotBlank) and
  *     "read it back and check the hash" (VerifyFailed) after programming.
- *     Those belong to whoever actually calls flash_erase_block()/
- *     flash_program() from fn's callback, not to this decoder.
+ *     lib/format2_plan.c's format2_apply_step() is the fn callback in this
+ *     tree, and does both.
  *   - format2_manifest_begin/_walk do no hash checking: the manifest is
  *     unsigned and untrusted by design (SPEC.md 7.2 -- "a wrong one only
  *     wastes a transfer, because every COPY and WRITE is checked on the
  *     device"), so there is nothing to check here.
  *
- * Error convention matches manifest_check() (lib/manifest.h): a function
- * returns 0 (FORMAT2_OK) or a positive format2_err_t; format2_err_str()
- * turns it into text for a log line. Nothing here allocates or exits.
+ * Error convention: a function returns 0 (FORMAT2_OK) or a positive
+ * format2_err_t; format2_err_str() turns it into text for a log line.
+ * Nothing here allocates or exits.
  */
 
 typedef enum {
