@@ -52,6 +52,7 @@ int device_session_start(device_session_t *s, flash_t *f,
     meta_load(f, &m);
     s->active_slot = m.active_slot;
     s->security_floor = m.security_floor;
+    s->plan_state = m.plan_state;
 
     msg2_hello_t h;
     memset(&h, 0, sizeof h);
@@ -128,6 +129,17 @@ static int on_plan_end(device_session_t *s)
     if (e != FORMAT2_OK) {
         ack(s, (uint8_t)e);
         return fail(s, "format2: plan refused: %s", format2_err_str(e));
+    }
+
+    /* SPEC.md 6.1.5, checked once the header itself is otherwise good (a malformed plan is
+     * reported for that, not this): a device running a trial, not yet confirmed (or already
+     * reverted-to, PLAN_NONE), must take no update -- its pending_slot is the slot now running,
+     * so applying a plan into it would overwrite live code. plan_state is a session-start
+     * snapshot (device_session_t's own field comment), so a trial begun after this session
+     * started can't be missed, and nothing it checks here can have changed since. */
+    if (s->plan_state != PLAN_NONE && s->plan_state != PLAN_COMMITTED) {
+        ack(s, (uint8_t)FORMAT2_ENOTCONFIRMED);
+        return fail(s, "format2: %s", format2_err_str(FORMAT2_ENOTCONFIRMED));
     }
 
     /* format2_plan_begin() already confirmed the header is long enough; this view is defensive, not reachable. */

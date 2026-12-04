@@ -27,6 +27,7 @@ const char *format2_err_str(format2_err_t e) {
     case FORMAT2_ENOACTIVE:           return "a COPY step needs ACTIVE and no read_active callback was given";
     case FORMAT2_EIMAGE:              return "whole-image hash does not match the sealed descriptor";
     case FORMAT2_EWRONGIMAGE:         return "staged image's descriptor is not the one the plan header announced";
+    case FORMAT2_ENOTCONFIRMED:       return "device runs a trial, not a confirmed image; no update now";
     default:                          return "unknown format2 error";
     }
 }

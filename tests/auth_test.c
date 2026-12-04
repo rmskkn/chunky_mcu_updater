@@ -378,6 +378,41 @@ static int t2_descriptor_swap(void)
     return 0;
 }
 
+/* SPEC.md 6.1.5 (NotConfirmed): a device trial-booting an unconfirmed image must refuse an
+ * update rather than take one into pending_slot -- the slot now actually running. */
+static int t2_not_confirmed(void)
+{
+    flash_t f;
+    cap_t cap;
+    device_session_t s;
+    meta_t m;
+    size_t plan_len;
+    long e0, p0;
+    int rc;
+
+    REQUIRE(stage_armed(&f, &cap, &s, "t2_not_confirmed", 2, 2) == 0, "cannot stage a plan");
+    REQUIRE(bootloader_boot(&f, cap_log, &cap, NULL) == 0, "boot: %s", f.err.msg);
+    meta_load(&f, &m);
+    REQUIRE(m.plan_state == PLAN_TRIAL, "device is not on trial after the first boot");
+
+    e0 = f.n_erase;
+    p0 = f.n_prog;
+    REQUIRE(device_session_start(&s, &f, cap_send, &cap, cap_log, &cap, NULL) == DEV_PENDING,
+            "second session did not start");
+    REQUIRE(build_target(&tgt, 3, 3) == 0, "cannot build the second target");
+    REQUIRE(build_plan(&f, m.active_slot, tgt.img, g_planbuf, sizeof g_planbuf, &plan_len) == 0,
+            "cannot build the plan");
+    rc = send_plan(&s, g_planbuf, plan_len);
+    REQUIRE(rc == DEV_ERROR, "an update was accepted while a trial boot was running");
+    REQUIRE(strstr(s.error, format2_err_str(FORMAT2_ENOTCONFIRMED)), "wrong reason: %s", s.error);
+    REQUIRE(f.n_erase == e0 && f.n_prog == p0, "flash written for an update while a trial was running");
+
+    meta_load(&f, &m);
+    REQUIRE(m.plan_state == PLAN_TRIAL, "plan_state moved from TRIAL after the refused update");
+    flash_file_close(&f);
+    return 0;
+}
+
 static int t2_rollback_floor(void)
 {
     flash_t f, f2;
@@ -540,7 +575,7 @@ int main(int argc, char **argv)
     if (!base_bin) { fprintf(stderr, "cannot read %s\n", base_path); return 2; }
 
     static int (*const cases[])(void) = {
-        t2_honest, t2_bad_seal, t2_bad_scheme, t2_step_order, t2_descriptor_swap,
+        t2_honest, t2_bad_seal, t2_bad_scheme, t2_step_order, t2_descriptor_swap, t2_not_confirmed,
         t2_rollback_floor, t2_forged_trial, t_meta_tampered,
     };
     int bad = 0, n = (int)(sizeof cases / sizeof *cases);

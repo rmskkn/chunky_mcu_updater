@@ -47,6 +47,7 @@ typedef struct {
     int             active_slot;      /* loaded at session start; never changes mid-session */
     int             pending_slot;     /* OTHER_SLOT(active_slot) once a plan starts arriving */
     uint32_t        security_floor;   /* meta_t.security_floor at session start; this plan's anti-rollback gate */
+    uint8_t         plan_state;       /* meta_t.plan_state at session start; never changes mid-session; gates NotConfirmed (SPEC.md 6.1.5) */
     meta_t          np;               /* the plan being staged */
     size_t          plan_got;         /* plan bytes buffered so far */
     uint8_t         plan_buf[DEVICE_PLAN_BUF_CAP];

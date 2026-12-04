@@ -80,7 +80,8 @@ typedef enum {
     FORMAT2_ESOURCE_UNREADABLE, /* the read_active callback reported an unreadable/ECC-faulted source (SourceUnreadable) */
     FORMAT2_ENOACTIVE,          /* a COPY step needs ACTIVE's bytes to check and no read_active callback was given */
     FORMAT2_EIMAGE,             /* the whole-image hash does not match the sealed descriptor's image_sha256 (SPEC.md 4.3 stage 3, HashMismatch) */
-    FORMAT2_EWRONGIMAGE         /* the slot's own descriptor body, after applying, is not byte for byte the plan header's announced body (SPEC.md 6.3 step 3, WrongImage) */
+    FORMAT2_EWRONGIMAGE,        /* the slot's own descriptor body, after applying, is not byte for byte the plan header's announced body (SPEC.md 6.3 step 3, WrongImage) */
+    FORMAT2_ENOTCONFIRMED       /* the device runs a trial, not a confirmed (or reverted-to) image, so it may not take an update now (SPEC.md 6.1.5, NotConfirmed) */
 } format2_err_t;
 
 /* Text for a log line; never NULL, never allocates. */
