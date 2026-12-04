@@ -1,7 +1,7 @@
 /* cb-client CLI: argv parsing and the device-time report. The device's
  * actual work - manifest generation, the update session, the bootloader's
  * apply/verify step - lives in lib/device.c, carried over the link by
- * client_session.c; SPEC.md, MIGRATION_FORMAT2.md. */
+ * client_session.c; SPEC.md. */
 #include "bootloader.h"
 #include "client_session.h"
 #include "device.h"

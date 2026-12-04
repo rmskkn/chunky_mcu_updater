@@ -1,4 +1,4 @@
-/* The sender's functional core (SPEC.md; MIGRATION_FORMAT2.md): HELLO, the device's manifest, diffing the target release against the device, then streaming the plan; cb-server.c is the thin CLI shell around this. */
+/* The sender's functional core (SPEC.md): HELLO, the device's manifest, diffing the target release against the device, then streaming the plan; cb-server.c is the thin CLI shell around this. */
 #include "server_session.h"
 #include "frame.h"
 #include "protocol.h"

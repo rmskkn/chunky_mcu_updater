@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include "sha256.h"
 
-/* The wire protocol: frame layout, shared slot/sector/result types, and format 2's message set (SPEC.md; MIGRATION_FORMAT2.md); no flash model, geometry or platform, so a peer needs only this, lib/format2.h and SHA-256. The legacy MSG_* set was deleted with the format2 migration (no reader left). */
+/* The wire protocol: frame layout, shared slot/sector/result types, and format 2's message set (SPEC.md); no flash model, geometry or platform, so a peer needs only this, lib/format2.h and SHA-256. The legacy MSG_* set was deleted with the format2 migration (no reader left). */
 
 /* Frame: | 0xA5 0x5A | len:u16 | type:u8 | seq:u8 | payload | crc32:u32 |
  * 2 + 2 + 1 + 1 + 4 = 10 bytes of overhead per frame. */
@@ -53,7 +53,7 @@ typedef uint16_t sector_idx_t;
 _Static_assert(SECTOR_HASH_LEN >= 8 && SECTOR_HASH_LEN <= SHA256_LEN,
                "SECTOR_HASH_LEN must be 8 to 32 bytes of SHA-256");
 
-/* Format 2's own message-type space (SPEC.md; MIGRATION_FORMAT2.md). Values start at 100, a leftover from sharing this header with the now-deleted legacy MSG_* enum; kept as-is so no existing literal value shifts. */
+/* Format 2's own message-type space (SPEC.md). Values start at 100, a leftover from sharing this header with the now-deleted legacy MSG_* enum; kept as-is so no existing literal value shifts. */
 enum {
     MSG2_HELLO = 100, MSG2_MANIFEST, MSG2_PLAN, MSG2_PLAN_END,
     MSG2_STEP_ACK, MSG2_STEP_NAK, MSG2_COMMIT, MSG2_STATUS,
@@ -77,7 +77,7 @@ typedef struct {
 /* MSG2_PLAN fragments the plan stream (SPEC.md 6.1: 145 B header + body): off:u16, len:u16, then bytes, in order. MSG2_PLAN_END closes the buffer; format2_plan_walk() then runs over it whole (bulk delivery, not per-step). */
 #define PLAN2_FRAG_HDR 4
 
-/* Sent once, after the whole plan is applied, not per step (bulk delivery, MIGRATION_FORMAT2.md): code is 0 on ACK, a format2_err_t on NAK, or 0xFF for a flash fault with no format2_err_t code. */
+/* Sent once, after the whole plan is applied, not per step (bulk delivery): code is 0 on ACK, a format2_err_t on NAK, or 0xFF for a flash fault with no format2_err_t code. */
 typedef struct { uint8_t code; } msg2_step_ack_t;
 #define NAK2_FLASH_FAIL 0xFFu
 

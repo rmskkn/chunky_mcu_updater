@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end format2 session (SPEC.md; MIGRATION_FORMAT2.md): provision, update over a real cb-server/cb-client TCP session, apply/verify/trial-boot/confirm, then confirm a repeat request finds nothing to do. scripts/run_demo.sh walks the same flow by hand.
+# End-to-end format2 session (SPEC.md): provision, update over a real cb-server/cb-client TCP session, apply/verify/trial-boot/confirm, then confirm a repeat request finds nothing to do. scripts/run_demo.sh walks the same flow by hand.
 source "$(dirname "$0")/common.sh"
 need_build
 test_init format2_update

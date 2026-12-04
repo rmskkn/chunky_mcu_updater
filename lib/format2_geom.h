@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include "flash.h"
 
-/* Geometry constants format 2 (SPEC.md 2) needs, mapped from this device's geometry.h per MIGRATION_FORMAT2.md's reconciliation table; chunk/erase both reconcile to SECTOR_SIZE, giving chunks_per_block == 1, so a format2 ERASE step always erases exactly one sector. */
+/* Geometry constants format 2 (SPEC.md 2) needs, mapped from this device's geometry.h; chunk/erase both reconcile to SECTOR_SIZE, giving chunks_per_block == 1, so a format2 ERASE step always erases exactly one sector. */
 #define FORMAT2_CHUNK_LEN   SECTOR_SIZE
 #define FORMAT2_ERASE_LEN   SECTOR_SIZE
 #define FORMAT2_BLOCKS      SECTORS_SLOT

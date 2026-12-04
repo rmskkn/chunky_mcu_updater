@@ -44,7 +44,7 @@ size_t format2_plan_build(const uint8_t active[SLOT_SIZE], const uint8_t target[
     const uint32_t chunk_len = (uint32_t)FORMAT2_CHUNK_LEN;
     const uint32_t blocks = (uint32_t)FORMAT2_BLOCKS;
     const uint32_t chunks = (uint32_t)FORMAT2_CHUNKS;
-    const uint32_t chunks_per_block = chunks / blocks; /* == 1, MIGRATION_FORMAT2.md */
+    const uint32_t chunks_per_block = chunks / blocks; /* == 1: this device's chunk and erase sizes both reconcile to SECTOR_SIZE */
     chunky_signed_descriptor_view_t descriptor;
     uint8_t *p, *body;
     uint32_t body_len, step_count = 0;
@@ -62,7 +62,7 @@ size_t format2_plan_build(const uint8_t active[SLOT_SIZE], const uint8_t target[
     body = out + CHUNKY_PLAN_HEADER_LEN;
     p = body;
 
-    /* SPEC.md 5.4/7.3: ascending block then chunk, erasing every block (the "already right/blank" skip optimization is deferred per MIGRATION_FORMAT2.md) and skipping only a target chunk that's itself blank. */
+    /* SPEC.md 5.4/7.3: ascending block then chunk, erasing every block (the "already right/blank" skip optimization is deferred) and skipping only a target chunk that's itself blank. */
     for (b = 0; b < blocks; b++) {
         if ((size_t)(p - out) + 3u > out_cap) return 0;
         *p++ = CHUNKY_STEP_ERASE;

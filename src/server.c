@@ -1,4 +1,4 @@
-/* cb-server CLI: argv parsing and the per-session report line; the sender's actual work lives in server_session.c (SPEC.md; MIGRATION_FORMAT2.md). */
+/* cb-server CLI: argv parsing and the per-session report line; the sender's actual work lives in server_session.c (SPEC.md). */
 #include "server_session.h"
 #include "cli.h"
 #include "host.h"

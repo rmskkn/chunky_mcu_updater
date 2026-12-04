@@ -1,4 +1,4 @@
-/* Plan authentication and meta integrity (SPEC.md; MIGRATION_FORMAT2.md); drives lib/device.c and lib/bootloader.c directly, message by message, to forge what a real server never would (bad descriptor seal/scheme, step order, floor violations, forged trial state, a rewritten meta bank).
+/* Plan authentication and meta integrity (SPEC.md); drives lib/device.c and lib/bootloader.c directly, message by message, to forge what a real server never would (bad descriptor seal/scheme, step order, floor violations, forged trial state, a rewritten meta bank).
  *
  *   auth_test WORKDIR BASE.bin
  *
@@ -335,7 +335,7 @@ static int t2_step_order(void)
 /* SPEC.md 6.3 step 3 (WrongImage): the plan header's descriptor (what format2_plan_begin() checks
  * and seals against) is swapped for a different, independently well-sealed one, while the body's
  * steps are left untouched and still carry the first target's real, correctly hashed bytes -- the
- * descriptor-swap shape MIGRATION_FORMAT2.md's threat matrix calls t_descriptor_swapped. Every
+ * descriptor-swap shape the pre-format2 auth_test.c's threat matrix called t_descriptor_swapped. Every
  * per-step check (hash, order, range) still passes, since none of them re-reads the header's
  * descriptor; only the finish check this test exists for catches it. */
 static int t2_descriptor_swap(void)

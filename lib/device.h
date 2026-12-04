@@ -22,7 +22,7 @@ enum {
     DEV_ERROR         /* protocol or input fault; the reason is in error */
 };
 
-/* The device's update session (SPEC.md; MIGRATION_FORMAT2.md): fed one message at a time; buffers the whole plan body and applies every step live during the session (format2_plan_walk() needs one contiguous buffer), so the bootloader has nothing left to apply. */
+/* The device's update session (SPEC.md): fed one message at a time; buffers the whole plan body and applies every step live during the session (format2_plan_walk() needs one contiguous buffer), so the bootloader has nothing left to apply. */
 
 /* Worst-case plan size: header plus every sector ERASEd/WRITE-fragmented (COPY is smaller); compile-time-sized since lib/ has no malloc (AGENTS.md), small enough to afford (tens of KB) on this device class. */
 #define DEVICE_PLAN_BUF_CAP \

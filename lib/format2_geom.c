@@ -1,6 +1,6 @@
 #include "format2_geom.h"
 
-/* MIGRATION_FORMAT2.md's "Geometry reconciliation" table (SPEC.md 2: only equality is tested, each implementation derives its own); backend=1 matches the manifest header's own "swap" backend. */
+/* This device's geometry reconciliation (SPEC.md 2: only equality is tested, each implementation derives its own); backend=1 matches the manifest header's own "swap" backend. */
 #define FORMAT2_FAMILY  1u
 #define FORMAT2_BACKEND 1u
 
