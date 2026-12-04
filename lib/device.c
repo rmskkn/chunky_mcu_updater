@@ -158,6 +158,26 @@ static int on_plan_end(device_session_t *s)
         return fail(s, "format2: plan walk refused: %s", format2_err_str((format2_err_t)(-rc)));
     }
 
+    /* SPEC.md 6.3 steps 2-3: every step applied and read back clean (format2_apply_step, SPEC.md
+     * 6.2.7) is not yet "the image format2_plan_begin() sealed is now in the slot" -- a step
+     * reordering (or reorder-then-replay) could leave a *different*, still self-consistent image
+     * there. Re-verify the slot from scratch, then compare its descriptor body, byte for byte,
+     * against the header's announced one (WrongImage) before telling the server this staged. */
+    {
+        uint8_t desc_raw[CHUNKY_SIGNED_DESCRIPTOR_LEN];
+        chunky_descriptor_body_view_t staged_body;
+        format2_err_t ve = format2_image_verify_flash(s->f, s->pending_slot, s->security_floor,
+                                                       desc_raw, &staged_body);
+        if (ve != FORMAT2_OK) {
+            ack(s, (uint8_t)ve);
+            return fail(s, "format2: staged image failed to verify: %s", format2_err_str(ve));
+        }
+        if (staged_body.len != body.len || memcmp(staged_body.p, body.p, body.len) != 0) {
+            ack(s, (uint8_t)FORMAT2_EWRONGIMAGE);
+            return fail(s, "format2: %s", format2_err_str(FORMAT2_EWRONGIMAGE));
+        }
+    }
+
     /* Stages the outcome into meta_t for lib/bootloader.c's existing PLAN_STAGING->TRIAL transition; op[]/src_slot[]/src_index[]/target_hash[] stay zeroed since format2_plan_walk() above already applied everything live, so the boot-time apply loop has nothing left to do. */
     double tp0 = stats_tick(s->stats);
     meta_load(s->f, &s->np);

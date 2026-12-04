@@ -61,6 +61,7 @@ typedef struct {
 
 /* Kept off the stack (SLOT_SIZE-sized) and reused one case at a time, since main() runs every case_*() sequentially. */
 static target_t         tgt;
+static target_t         tgt2;      /* t2_descriptor_swap()'s second, swapped-in target */
 static uint8_t           g_scratch[SLOT_SIZE];   /* format2_plan_build_from_active_slot()'s active_scratch */
 static uint8_t           g_planbuf[DEVICE_PLAN_BUF_CAP];
 
@@ -331,6 +332,52 @@ static int t2_step_order(void)
     return 0;
 }
 
+/* SPEC.md 6.3 step 3 (WrongImage): the plan header's descriptor (what format2_plan_begin() checks
+ * and seals against) is swapped for a different, independently well-sealed one, while the body's
+ * steps are left untouched and still carry the first target's real, correctly hashed bytes -- the
+ * descriptor-swap shape MIGRATION_FORMAT2.md's threat matrix calls t_descriptor_swapped. Every
+ * per-step check (hash, order, range) still passes, since none of them re-reads the header's
+ * descriptor; only the finish check this test exists for catches it. */
+static int t2_descriptor_swap(void)
+{
+    flash_t f;
+    cap_t cap;
+    device_session_t s;
+    meta_t m;
+    size_t plan_len;
+    int rc;
+
+    REQUIRE(open_dev(&f, &cap, "t2_descriptor_swap") == 0, "cannot create the device");
+    REQUIRE(device_session_start(&s, &f, cap_send, &cap, cap_log, &cap, NULL) == DEV_PENDING,
+            "session did not start");
+    REQUIRE(build_target(&tgt, 2, 2) == 0, "cannot build the real target");
+    REQUIRE(build_target(&tgt2, 3, 2) == 0, "cannot build the swapped-in target");
+    meta_load(&f, &m);
+    REQUIRE(build_plan(&f, m.active_slot, tgt.img, g_planbuf, sizeof g_planbuf, &plan_len) == 0,
+            "cannot build the plan");
+
+    /* Header descriptor only; the body's WRITE/COPY steps (tgt's actual bytes) are untouched. */
+    memcpy(g_planbuf + CHUNKY_PLAN_HEADER_DESCRIPTOR_OFFSET,
+           tgt2.img + (size_t)FORMAT2_IMAGE_LEN, CHUNKY_SIGNED_DESCRIPTOR_LEN);
+
+    rc = send_plan(&s, g_planbuf, plan_len);
+    REQUIRE(rc == DEV_ERROR, "a plan whose header named a different image than its steps wrote was accepted");
+    REQUIRE(strstr(s.error, format2_err_str(FORMAT2_EWRONGIMAGE)), "wrong reason: %s", s.error);
+
+    /* The steps themselves ran clean (every hash/order/range check passed), so slot B holds
+     * tgt's real bytes; only staging onto meta_t -- the step that would let a reboot trial-boot
+     * it -- is what the finish check must have refused. */
+    meta_load(&f, &m);
+    REQUIRE(m.plan_state != PLAN_STAGING, "the mismatched image was staged into meta anyway");
+
+    cap.log[0] = 0;
+    REQUIRE(bootloader_boot(&f, cap_log, &cap, NULL) == 0, "boot: %s", f.err.msg);
+    REQUIRE(!strstr(cap.log, "trial boot"), "a plan the finish check refused still reached a trial boot:\n%s", cap.log);
+
+    flash_file_close(&f);
+    return 0;
+}
+
 static int t2_rollback_floor(void)
 {
     flash_t f, f2;
@@ -493,7 +540,7 @@ int main(int argc, char **argv)
     if (!base_bin) { fprintf(stderr, "cannot read %s\n", base_path); return 2; }
 
     static int (*const cases[])(void) = {
-        t2_honest, t2_bad_seal, t2_bad_scheme, t2_step_order,
+        t2_honest, t2_bad_seal, t2_bad_scheme, t2_step_order, t2_descriptor_swap,
         t2_rollback_floor, t2_forged_trial, t_meta_tampered,
     };
     int bad = 0, n = (int)(sizeof cases / sizeof *cases);
