@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A/B revert after MAX_TRIES failed trial boots (DESIGN.md section 8): a
+# A/B revert after MAX_TRIES failed trial boots (docs/DESIGN.md section 8): a
 # trial image that never confirms costs one attempt token per simulated
 # reset, driven here with repeated cb-client --boot-only calls (no
 # --confirm-only in between), exactly docs/ab_migration.md's resolution

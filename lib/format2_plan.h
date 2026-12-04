@@ -15,7 +15,7 @@ int format2_plan_build_from_active_slot(flash_t *f, int active_slot,
                                         uint8_t *active_scratch,
                                         uint8_t *out, size_t out_cap, size_t *out_len);
 
-/* Device-side apply context: dfu_slot is being written; active_slot is COPY's source, and the slot format2_apply_step() refuses to touch (DESIGN.md 8's apply invariant). */
+/* Device-side apply context: dfu_slot is being written; active_slot is COPY's source, and the slot format2_apply_step() refuses to touch (docs/DESIGN.md 8's apply invariant). */
 typedef struct {
     flash_t *f;
     int      dfu_slot;

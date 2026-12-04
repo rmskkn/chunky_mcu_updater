@@ -23,7 +23,7 @@ static int erase_format2_descriptor(flash_t *f, int slot)
     return 0;
 }
 
-/* Unroll (DESIGN.md section 8): abandon a plan that never booted -- never
+/* Unroll (docs/DESIGN.md section 8): abandon a plan that never booted -- never
  * armed, a copy source gone stale, or the staged image failing verify.
  * Erasing the pending slot's trailing descriptor invalidates the image; active_slot stays untouched until a confirm that now never happens. */
 static int unroll_plan(flash_t *f, meta_t *m, log_fn log, void *log_ctx, const char *why)
@@ -42,7 +42,7 @@ static int unroll_plan(flash_t *f, meta_t *m, log_fn log, void *log_ctx, const c
     return meta_store(f, m);
 }
 
-/* Revert (DESIGN.md section 8): a committed-but-broken image, after
+/* Revert (docs/DESIGN.md section 8): a committed-but-broken image, after
  * MAX_TRIES failed trial boots. active_slot is unchanged -- it was never
  * moved, so the image that was running before the update is still there.
  * format2 has no revoked field (SPEC.md 4.1), so the pending descriptor is erased the same way unroll_plan() does, leaving the slot free for the next plan. */
@@ -80,7 +80,7 @@ static const char *pending_image_check(flash_t *f, const meta_t *m, size_t *sha_
     return e == FORMAT2_OK ? NULL : format2_err_str(e);
 }
 
-/* Gate before STAGING->TRIAL (DESIGN.md 7.3): under format2 every sector was already written and hash-checked live during the session, so this is effectively the only real check that transition makes. */
+/* Gate before STAGING->TRIAL (docs/DESIGN.md 7.3): under format2 every sector was already written and hash-checked live during the session, so this is effectively the only real check that transition makes. */
 static const char *plan_check(flash_t *f, const meta_t *m, size_t *sha_bytes)
 {
     uint8_t desc_raw[CHUNKY_SIGNED_DESCRIPTOR_LEN];
@@ -89,7 +89,7 @@ static const char *plan_check(flash_t *f, const meta_t *m, size_t *sha_bytes)
     return pending_image_check(f, m, sha_bytes, desc_raw, &body);
 }
 
-/* The whole pending image, before it may run (DESIGN.md section 7 step 3).
+/* The whole pending image, before it may run (docs/DESIGN.md section 7 step 3).
  * Runs at STAGING->TRIAL and every later trial boot; NULL if good, else the reason. No ecdsa_ms: format2 scheme 2 is unsigned (SPEC.md 4.2), nothing asymmetric to verify. */
 static const char *pending_verify(flash_t *f, const meta_t *m, device_stats_t *stats)
 {
@@ -104,7 +104,7 @@ static const char *pending_verify(flash_t *f, const meta_t *m, device_stats_t *s
 }
 
 /* Applies whatever the session staged into the pending slot, trial-boots
- * it, and otherwise decides whether the active slot is bootable (DESIGN.md
+ * it, and otherwise decides whether the active slot is bootable (docs/DESIGN.md
  * sections 7-8). See bootloader.h for the calling contract: one call is one
  * simulated boot/reset cycle. No key parameter: format2 (scheme 2, SPEC.md 4.2) is unsigned, so none is needed. */
 int bootloader_boot(flash_t *f, log_fn log, void *log_ctx, device_stats_t *stats)
@@ -148,7 +148,7 @@ int bootloader_boot(flash_t *f, log_fn log, void *log_ctx, device_stats_t *stats
         }
         verified = 1;
 
-        /* DESIGN.md section 7 steps 4-5: the pending image verified, so it
+        /* docs/DESIGN.md section 7 steps 4-5: the pending image verified, so it
          * becomes a trial -- MAX_TRIES tokens, then immediately consume one
          * for this same boot/reset cycle (see bootloader.h's calling contract:
          * the STAGING->TRIAL transition and the first trial attempt happen
@@ -211,7 +211,7 @@ final_boot:
             log_fmt(log, log_ctx, "boot: booting version %u", chunky_descriptor_body_version(body2));
         } else {
             /* Both slots unusable: this is as far as the device gets. A
-             * real port enters the recovery loop here (DESIGN.md section
+             * real port enters the recovery loop here (docs/DESIGN.md section
              * 3); the PoC just reports it and asks for another release. */
             log_fmt(log, log_ctx, "boot: no bootable image in either slot (%s); "
                    "requesting an update", format2_err_str(e2));

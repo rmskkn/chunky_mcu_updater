@@ -85,7 +85,7 @@ int flash_write_app_sector(flash_t *f, int slot, int active_slot,
         return err_set(&f->err, "flash: sector %u outside the partition", index);
     if (slot == active_slot)
         return err_set(&f->err, "flash: refusing to write slot %d, it is the active slot "
-                       "(DESIGN.md section 8 apply invariant)", slot);
+                       "(docs/DESIGN.md section 8 apply invariant)", slot);
     size_t off = slot_base(slot) + (size_t)index * SECTOR_SIZE;
 
     for (int u = 0; u < SECTOR_SIZE / ERASE_SIZE; u++)

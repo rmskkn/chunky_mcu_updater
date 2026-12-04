@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A/B unroll before any boot attempt (DESIGN.md section 8): a plan that is
+# A/B unroll before any boot attempt (docs/DESIGN.md section 8): a plan that is
 # staged (persisted at PLAN_END) but never armed (no COMMIT) must be
 # unrolled by the next boot, without ever having booted the pending
 # image. The PoC has no server-side way to withhold COMMIT in the real

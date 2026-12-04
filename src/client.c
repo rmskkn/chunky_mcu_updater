@@ -155,7 +155,7 @@ static int cmd_boot(void)
 
 /* --------------------------------------------------------------- confirm */
 
-/* The application's "I'm healthy, I reached the server" call (DESIGN.md
+/* The application's "I'm healthy, I reached the server" call (docs/DESIGN.md
  * section 7). A benign no-op, not a failure, when there is no trial in
  * progress -- e.g. the default end-to-end flow calling this right after a
  * boot that found nothing to apply. */

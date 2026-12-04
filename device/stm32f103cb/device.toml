@@ -33,7 +33,7 @@ sha256_cyc_b = 25.0          # SHA-256 cycles per byte, software
 [update]
 sector_size = "1K"           # delta unit: hashed, diffed, sent, compressed
 
-# The map, in address order (DESIGN.md section 2). Sizes are bytes or K/M,
+# The map, in address order (docs/DESIGN.md section 2). Sizes are bytes or K/M,
 # rounded up to whole erase units. "rest/N" is an equal 1/N share of what
 # is left after the fixed regions, rounded down to the region's alignment;
 # rest regions come last. align = "sector" starts a region on a sector

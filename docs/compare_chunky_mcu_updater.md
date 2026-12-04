@@ -5,7 +5,7 @@ As of 2026-10-19. Compared against
 `main`: `SPEC.md` (format 2, draft PROTO-1), `SECURITY.md` and
 `chunky_format/c/chunky_format.h`. Their `DESIGN.md` and `README.md` are an
 older copy of ours (MD5 era, "design only") and are not compared. "Ours" means
-our [`DESIGN.md`](../DESIGN.md) plus the PoC in this repository.
+our [`DESIGN.md`](DESIGN.md) plus the PoC in this repository.
 
 chunky_mcu_updater is a Rust rewrite of the same sector-delta idea. It has a
 stricter signed descriptor, a persistent anti-rollback floor and an apply engine

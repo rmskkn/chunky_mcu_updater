@@ -178,7 +178,7 @@ int format2_apply_step(void *ctx, const format2_step_t *step, uint32_t index)
 
     if (c->dfu_slot == c->active_slot) {
         return err_set(&c->f->err, "format2: refusing to touch slot %d, it is the active slot "
-                       "(DESIGN.md section 8 apply invariant)", c->dfu_slot);
+                       "(docs/DESIGN.md section 8 apply invariant)", c->dfu_slot);
     }
 
     switch (step->op) {

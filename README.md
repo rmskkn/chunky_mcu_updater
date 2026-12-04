@@ -7,7 +7,7 @@ to the firmware it was running before the update started.
 Reference platform: **STM32F103CB** — 128 KB flash, 20 KB RAM, 1 KB flash page,
 72 MHz Cortex-M3.
 
-> **Status: design only.** No code yet. [`DESIGN.md`](DESIGN.md) is the current
+> **Status: design only.** No code yet. [`docs/DESIGN.md`](docs/DESIGN.md) is the current
 > specification and is the thing to read, review, and argue with.
 
 ## Purpose
@@ -43,9 +43,7 @@ difference into a spare partition that the running firmware never depends on.
    The host PoC runs the real A/B flow: both slots (51 KB each, from the
    device catalog entry `device/stm32f103cb/device.toml`) are live, the
    session always writes the inactive one, and the bootloader trial-boots
-   the result before confirming it. [`DESIGN.md`](DESIGN.md) section 18
-   (historical) has the single-partition variant the PoC ran before this
-   migration, kept as a record of that layout's tradeoffs.
+   the result before confirming it.
 4. **The bootloader applies the plan and can unroll it.** Apply is journalled
    and resumable, and it never writes outside the inactive partition. So
    abandoning an update is one page erase, with nothing to undo.
@@ -89,8 +87,7 @@ make
 scripts/run_demo.sh
 ```
 
-[`docs/poc.md`](docs/poc.md) has the architecture diagrams, the message
-exchange, and what the PoC deliberately leaves out.
+[`SPEC.md`](SPEC.md), covered next, is the wire format this exchange speaks.
 
 ## Wire format and the Rust side
 
@@ -111,7 +108,7 @@ make hooks         # optional: a pre-commit hook that runs check-regen
 
 ## Read next
 
-[`DESIGN.md`](DESIGN.md) covers it properly:
+[`docs/DESIGN.md`](docs/DESIGN.md) covers it properly:
 
 | Section | |
 |---|---|
@@ -122,9 +119,8 @@ make hooks         # optional: a pre-commit hook that runs check-regen
 | 9 | Failure matrix |
 | 10 | Image signing, manifest signing, TLS |
 | 11 | Design decisions and their tradeoffs |
-| 15 | Integrating with [MCUboot](https://github.com/mcu-tools/mcuboot) instead of the custom bootloader |
 | 16 | Transports: byte stream, Modbus, CAN with ISO-TP, UDS |
-| 17 | Overhead against a full image transfer, and manifest elision |
+| 17 | Overhead against a full image transfer |
 
 [`docs/format2.md`](docs/format2.md) covers a second, newer wire contract this repo can read but
 does not speak: a vendored spec ([`SPEC.md`](SPEC.md)) from upstream
@@ -163,10 +159,10 @@ needs neither flag: it reads geometry id straight off NEW's descriptor, so
 already carries.
 
 ## For Review/ TODO
-1. A/B updates with trial boot and revert (done: `docs/ab_migration.md`, [`DESIGN.md`](DESIGN.md) sections 2-8; section 18 (historical) has the single-partition variant this superseded);
-2. Binary diffing inside a sector (LZ4, with the old sector as dictionary, is done: [`DESIGN.md`](DESIGN.md) 17.2);
+1. A/B updates with trial boot and revert (done: `docs/ab_migration.md`, [`docs/DESIGN.md`](docs/DESIGN.md) sections 2-8);
+2. Binary diffing inside a sector: tried as LZ4 with the old sector as dictionary under the pre-format-2 protocol; dropped when format 2 (`SPEC.md`) became the wire format, which carries each chunk raw;
 3. Multi-generation rollback (more than one previous image recoverable) or over-the-air updates of the bootloader itself;
-4. Reasoning for each is in [`DESIGN.md`](DESIGN.md).
+4. Reasoning for each is in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 
 

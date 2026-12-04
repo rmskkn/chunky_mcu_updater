@@ -13,7 +13,7 @@
  * it checks below that whatever the device file sets is a layout this code
  * can run on, without trusting the generator to have checked it.
  *
- * The device file lays out two equal application slots, A and B (DESIGN.md
+ * The device file lays out two equal application slots, A and B (docs/DESIGN.md
  * sections 2-8): one active (read-only for the whole update), one pending
  * (what the session writes into and the bootloader applies, verifies, and
  * trial-boots). Which is which flips only on a confirmed trial boot
@@ -49,7 +49,7 @@ _Static_assert(SLOT_B_BASE >= SLOT_A_BASE + SLOT_SIZE, "slot B overlaps slot A")
 _Static_assert(SLOT_B_BASE + SLOT_SIZE <= FLASH_SIZE, "slot B runs past the end of flash");
 
 #define SECTORS_SLOT     ((int)(SLOT_SIZE / SECTOR_SIZE))
-#define MANIFEST_ENTRIES (2 * SECTORS_SLOT)   /* both slots, DESIGN.md section 4 */
+#define MANIFEST_ENTRIES (2 * SECTORS_SLOT)   /* both slots, docs/DESIGN.md section 4 */
 
 /* Byte base of a slot. Everything above SLOT_A/SLOT_B (protocol.h) is a
  * wire-level id; this is the one place that turns one into an address. */
@@ -87,7 +87,7 @@ _Static_assert(!(CB_FLASH_PROGRAM_ONCE && !CB_FLASH_ZERO_EXEMPT),
                "this journal relies on 0x0000 being exempt from the "
                "one-program-per-erase limit; give it a word per state instead");
 
-/* plan_state, DESIGN.md section 7's state machine. PLAN_APPLYING and
+/* plan_state, docs/DESIGN.md section 7's state machine. PLAN_APPLYING and
  * PLAN_BAD are transient within one bootloader_boot() call -- PLAN_APPLYING is
  * never itself persisted (a crash mid-apply is found again as PLAN_STAGING
  * with the journal partly done), and PLAN_BAD is resolved to PLAN_NONE by
@@ -107,19 +107,19 @@ typedef struct {
     uint8_t  root_key[32];  /* release MAC key  (stands in for the root pubkey) */
 } identity_t;
 
-/* Trial-boot attempts, DESIGN.md section 7 step 4: "write the attempt log
+/* Trial-boot attempts, docs/DESIGN.md section 7 step 4: "write the attempt log
  * with MAX_TRIES = 3 tokens." */
 #define MAX_TRIES 3
 
-/* meta_t is page 0 ("MetaHeader") of DESIGN.md section 2's 4-page bank, plus
- * the attempt log (there DESIGN.md's own page 3) folded in rather than given
+/* meta_t is page 0 ("MetaHeader") of docs/DESIGN.md section 2's 4-page bank, plus
+ * the attempt log (there docs/DESIGN.md's own page 3) folded in rather than given
  * a separate page -- see docs/ab_migration.md's open question on this. The
  * two fields that make it page 0 and not a per-plan scratch pad are
  * active_slot and pending_slot: they must survive every plan cycle,
  * including ones that fail, so meta_init() (fresh device) and
  * meta_reset_plan() (new plan on an existing device) are two different
  * resets of the same struct -- a literal split into a persistent
- * boot_state_t plus a per-plan scratch struct would mirror DESIGN.md's
+ * boot_state_t plus a per-plan scratch struct would mirror docs/DESIGN.md's
  * page-0/page-3 layout more directly and be harder to get the reset
  * discipline wrong on, but it is a bigger diff for no behavioural gain here:
  * every meta_store() already erases and rewrites the whole bank (the
@@ -207,7 +207,7 @@ int  flash_read(flash_t *f, size_t off, void *buf, size_t len);
 void flash_sector_hash(flash_t *f, int slot, int index, uint8_t out[SECTOR_HASH_LEN]);
 
 /* Erase, then program, one sector of `slot`. active_slot is the slot this
- * call must never touch -- the apply invariant (DESIGN.md section 8): "the
+ * call must never touch -- the apply invariant (docs/DESIGN.md section 8): "the
  * active slot is read-only for the entire update." Passing it explicitly,
  * rather than having flash_t track "the current plan's active slot" itself,
  * keeps this layer mechanical: it knows only what one call asks it to do,
@@ -221,7 +221,7 @@ int  flash_write_app_sector(flash_t *f, int slot, int active_slot,
  * (the identity page's): CRC-32 caught a torn write but not a deliberate one,
  * which could set plan_state and the plan's hashes and recompute the CRC. The
  * application holds dev_key too, so this does not stop a compromised
- * application (DESIGN.md section 10), only a write that bypasses the code.
+ * application (docs/DESIGN.md section 10), only a write that bypasses the code.
  * meta_load returns 0 if a valid bank was found. */
 int  meta_load(flash_t *f, meta_t *m);
 int  meta_store(flash_t *f, meta_t *m);        /* bumps generation, erases the older bank */

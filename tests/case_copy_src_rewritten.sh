@@ -4,7 +4,7 @@
 # plan leaves alone, because in place a source the same plan also rewrites
 # holds its new bytes by the time the bootloader gets to it. That
 # restriction is scoped to one slot, not the whole device: once there are
-# two slots, the active one is read-only for the entire update (DESIGN.md
+# two slots, the active one is read-only for the entire update (docs/DESIGN.md
 # section 8's apply invariant), so a copy source found there is always
 # safe even when the destination slot's own copy of that sector is
 # rewritten by this same plan. This case now asserts exactly that.

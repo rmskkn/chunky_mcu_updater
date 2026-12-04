@@ -66,7 +66,7 @@ int device_session_start(device_session_t *s, flash_t *f,
  * other DEV_* codes once it is over. */
 int device_session_feed(device_session_t *s, int type, const uint8_t *payload, size_t len);
 
-/* The application's "I reached a working state and talked to the server" call (DESIGN.md 7): promotes pending_slot to active_slot, clears the attempt log, and raises meta_t.security_floor to the confirmed image's security_counter read back from flash (never trusted from the now-gone session; SPEC.md 12.4: the floor only rises). 0, or -1 (reason in f->err), including a caller mistake like "no trial in progress." */
+/* The application's "I reached a working state and talked to the server" call (docs/DESIGN.md 7): promotes pending_slot to active_slot, clears the attempt log, and raises meta_t.security_floor to the confirmed image's security_counter read back from flash (never trusted from the now-gone session; SPEC.md 12.4: the floor only rises). 0, or -1 (reason in f->err), including a caller mistake like "no trial in progress." */
 int device_confirm(flash_t *f, log_fn log, void *log_ctx);
 
 #endif

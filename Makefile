@@ -118,7 +118,7 @@ $(BUILD)/auth_test: tests/auth_test.c $(MWOBJ)/flash_file.o $(MWOBJ)/host.o $(LI
 # rust/chunky_format/c: the generated C99 reader for chunky's format 2 (SPEC.md),
 # vendored unmodified from github.com/rmskkn/chunky_mcu_updater PR #5. Needs no
 # Rust toolchain (header-only) and no geometry (format 2 is a different wire
-# format from this repo's own, DESIGN.md sections 4-6; lib/format2.c only reads
+# format from this repo's own, docs/DESIGN.md sections 4-6; lib/format2.c only reads
 # buffers it is handed, so it does not depend on $(GEOM_H)).
 FMT_C      := rust/chunky_format/c
 FMT_CFLAGS := -Werror -pedantic -Wconversion -Wsign-conversion

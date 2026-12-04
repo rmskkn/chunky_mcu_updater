@@ -16,7 +16,7 @@
 /* last_result codes reported back in HELLO */
 enum { RES_NONE = 0, RES_OK, RES_VERIFY_FAILED, RES_FLASH_FAIL, RES_TRIAL_FAILED };
 
-/* Slot ids, DESIGN.md section 2: exactly two application slots, A and B.
+/* Slot ids, docs/DESIGN.md section 2: exactly two application slots, A and B.
  * Wire-level and geometry-independent -- unlike sector_idx_t, this never
  * grows with the partition, so it lives here rather than in flash.h.
  * SLOT_NONE is an internal (never-on-the-wire) sentinel for "no slot": a

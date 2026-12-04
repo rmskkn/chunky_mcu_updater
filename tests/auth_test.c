@@ -465,7 +465,7 @@ static int t2_rollback_floor(void)
     REQUIRE(bootloader_boot(&f2, cap_log, &cap2, NULL) == 0, "boot: %s", f2.err.msg);
     REQUIRE(!strstr(cap2.log, "trial boot"), "a rolled-back image reached a trial boot:\n%s", cap2.log);
     meta_load(&f2, &after);
-    /* The security claim: the device never moved onto the rolled-back image. plan_check()'s refusal unrolls the forged plan to PLAN_NONE (DESIGN.md 8), a real state change, but the safe terminal one, never TRIAL. */
+    /* The security claim: the device never moved onto the rolled-back image. plan_check()'s refusal unrolls the forged plan to PLAN_NONE (docs/DESIGN.md 8), a real state change, but the safe terminal one, never TRIAL. */
     REQUIRE(after.active_slot == active_before, "active_slot moved from %d to %d on a refused rollback",
             active_before, after.active_slot);
     REQUIRE(after.plan_state == PLAN_NONE,

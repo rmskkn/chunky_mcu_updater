@@ -3,20 +3,20 @@
 Read these two files in full before touching anything else in this repo:
 
 1. [`README.md`](README.md) — what this project is, the idea, the status.
-2. [`DESIGN.md`](DESIGN.md) — the specification: wire protocol, flash layout,
+2. [`docs/DESIGN.md`](docs/DESIGN.md) — the specification: wire protocol, flash layout,
    security model, failure matrix, decisions and tradeoffs. Section numbers
    referenced elsewhere in the repo (code comments, commit messages) point
    into this file.
 
 Do not start implementation, review, or design work from assumptions about
 sector hashing, the manifest format, flash geometry, or the protocol state
-machine without checking the relevant DESIGN.md section first — those
+machine without checking the relevant docs/DESIGN.md section first — those
 invariants are specified there, not rederivable from skimming the code.
 
 ## Where the code lives
 
-The implementation is at the repository root (see [`docs/poc.md`](docs/poc.md)
-for the PoC's own map of the demo flow):
+The implementation is at the repository root ([`SPEC.md`](SPEC.md) is the wire
+format in octets that `lib/format2*.c` implements):
 
 - `lib/` — the core, free of platform, host and app code. It is built
   seeing only itself and the generated geometry, and links nothing but
