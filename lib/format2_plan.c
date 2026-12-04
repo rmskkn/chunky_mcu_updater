@@ -146,6 +146,31 @@ int format2_read_active(void *ctx, uint16_t chunk_index, uint8_t *buf, uint16_t 
     return 0; /* this flash model has no "faults on ECC read" state */
 }
 
+/* SPEC.md 6.2.7: program a chunk only if it reads blank (NotBlank otherwise),
+ * then read it back and check it against the step's already-verified hash
+ * (VerifyFailed otherwise). Shared by WRITE and COPY below so both run the
+ * same check a port's own apply loop (e.g. a RAM-constrained device that
+ * streams steps instead of buffering the whole plan) would otherwise have
+ * to duplicate. */
+static int program_chunk(format2_apply_ctx_t *c, size_t off, const uint8_t *data, const uint8_t *hash)
+{
+    uint8_t cur[FORMAT2_CHUNK_LEN];
+    uint8_t got[FORMAT2_CHUNK_HASH_LEN];
+
+    if (flash_read(c->f, off, cur, FORMAT2_CHUNK_LEN) < 0) return -1;
+    if (!is_blank(cur, FORMAT2_CHUNK_LEN)) {
+        return err_set(&c->f->err, "format2: chunk at 0x%zx is not blank (SPEC.md 6.2.7 NotBlank)", off);
+    }
+    if (flash_program(c->f, off, data, FORMAT2_CHUNK_LEN) < 0) return -1;
+    if (flash_read(c->f, off, cur, FORMAT2_CHUNK_LEN) < 0) return -1;
+    format2_chunk_hash(cur, FORMAT2_CHUNK_LEN, got);
+    if (memcmp(got, hash, FORMAT2_CHUNK_HASH_LEN) != 0) {
+        return err_set(&c->f->err, "format2: chunk at 0x%zx failed read-back verify "
+                       "(SPEC.md 6.2.7 VerifyFailed)", off);
+    }
+    return 0;
+}
+
 int format2_apply_step(void *ctx, const format2_step_t *step, uint32_t index)
 {
     format2_apply_ctx_t *c = ctx;
@@ -168,7 +193,7 @@ int format2_apply_step(void *ctx, const format2_step_t *step, uint32_t index)
     }
     case CHUNKY_STEP_WRITE: {
         size_t off = slot_base(c->dfu_slot) + (size_t)step->a * (size_t)FORMAT2_CHUNK_LEN;
-        return flash_program(c->f, off, step->data, step->b);
+        return program_chunk(c, off, step->data, step->hash);
     }
     case CHUNKY_STEP_COPY: {
         uint8_t buf[FORMAT2_CHUNK_LEN];
@@ -179,7 +204,7 @@ int format2_apply_step(void *ctx, const format2_step_t *step, uint32_t index)
                        buf, FORMAT2_CHUNK_LEN) < 0) {
             return -1;
         }
-        return flash_program(c->f, off, buf, FORMAT2_CHUNK_LEN);
+        return program_chunk(c, off, buf, step->hash);
     }
     default:
         return err_set(&c->f->err, "format2: unknown step op %u", (unsigned)step->op);
