@@ -158,13 +158,22 @@ static int meta_mac(flash_t *f, const meta_t *m, uint8_t out[SHA256_LEN])
     return 0;
 }
 
+/* 1 if a and b match. Takes the same time wherever they differ, so a
+ * caller timing bank_valid() cannot recover a MAC one byte at a time. */
+static int ct_equal(const uint8_t *a, const uint8_t *b, size_t n)
+{
+    uint8_t d = 0;
+    for (size_t i = 0; i < n; i++) d |= (uint8_t)(a[i] ^ b[i]);
+    return d == 0;
+}
+
 static int bank_valid(flash_t *f, int bank, meta_t *out)
 {
     meta_t m;
     uint8_t want[SHA256_LEN];
     flash_read(f, BANK_META(bank), &m, sizeof m);
     if (m.magic != META_MAGIC) return 0;
-    if (meta_mac(f, &m, want) < 0 || memcmp(want, m.mac, SHA256_LEN)) return 0;
+    if (meta_mac(f, &m, want) < 0 || !ct_equal(want, m.mac, SHA256_LEN)) return 0;
     if (out) memcpy(out, &m, sizeof m);
     return 1;
 }
