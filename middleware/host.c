@@ -52,6 +52,13 @@ double now_ms(void)
     return (double)t.tv_sec * 1000.0 + (double)t.tv_nsec / 1e6;
 }
 
+uint32_t now_us(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)((uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u);
+}
+
 void rnd_bytes(uint8_t *out, size_t len)
 {
     FILE *f = fopen("/dev/urandom", "rb");

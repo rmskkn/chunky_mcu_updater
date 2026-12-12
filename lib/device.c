@@ -72,7 +72,7 @@ int device_session_start(device_session_t *s, flash_t *f,
     }
     reply(s, MSG2_HELLO, &h, sizeof h);
 
-    double t0 = stats_tick(s->stats);
+    uint32_t t0 = stats_tick(s->stats);
     size_t mlen = format2_manifest_build(f, s->active_slot, OTHER_SLOT(s->active_slot),
                                          s->manifest_buf, sizeof s->manifest_buf);
     s->stats->t_manifest = stats_tick(s->stats) - t0;
@@ -152,7 +152,7 @@ static int on_plan_end(device_session_t *s)
     actx.dfu_slot = s->pending_slot;
     actx.active_slot = s->active_slot;
 
-    double t0 = stats_tick(s->stats);
+    uint32_t t0 = stats_tick(s->stats);
     rc = format2_plan_walk(s->plan_buf, s->plan_got, step_count,
                            (uint32_t)FORMAT2_BLOCKS, (uint32_t)FORMAT2_CHUNKS,
                            (uint16_t)FORMAT2_CHUNK_LEN,
@@ -191,7 +191,7 @@ static int on_plan_end(device_session_t *s)
     }
 
     /* Stages the outcome into meta_t for lib/bootloader.c's existing PLAN_STAGING->TRIAL transition; op[]/src_slot[]/src_index[]/target_hash[] stay zeroed since format2_plan_walk() above already applied everything live, so the boot-time apply loop has nothing left to do. */
-    double tp0 = stats_tick(s->stats);
+    uint32_t tp0 = stats_tick(s->stats);
     meta_load(s->f, &s->np);
     meta_reset_plan(&s->np);
     s->np.plan_state     = PLAN_STAGING;

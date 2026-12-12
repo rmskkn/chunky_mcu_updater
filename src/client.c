@@ -106,14 +106,14 @@ static int cmd_session(void)
     }
 
     printf("time: manifest   host %8.2f ms   F103 model %8.1f ms  (%d sectors hashed)\n",
-           g_stats.t_manifest, (double)MANIFEST_ENTRIES * SECTOR_SIZE * CB_FLASH_SHA256_CYC_B / (CB_FLASH_MHZ * 1000.0),
+           g_stats.t_manifest / 1000.0, (double)MANIFEST_ENTRIES * SECTOR_SIZE * CB_FLASH_SHA256_CYC_B / (CB_FLASH_MHZ * 1000.0),
            MANIFEST_ENTRIES);
     printf("time: sign       host %8.2f ms   F103 model %8.1f ms  (ECDSA P-256, budgeted)\n",
-           g_stats.t_auth, ECDSA_SIGN_MS);
+           g_stats.t_auth / 1000.0, ECDSA_SIGN_MS);
     printf("time: stage      host %8.2f ms   F103 %8.1f - %.1f ms  (receive, verify, program)\n",
-           g_stats.t_stage, flash_timing_ms(f.n_erase, f.prog_bytes, 0),
+           g_stats.t_stage / 1000.0, flash_timing_ms(f.n_erase, f.prog_bytes, 0),
            flash_timing_ms(f.n_erase, f.prog_bytes, 1));
-    printf("time: persist    host %8.2f ms\n", g_stats.t_persist);
+    printf("time: persist    host %8.2f ms\n", g_stats.t_persist / 1000.0);
     time_report("session", session_ms, &f, &g_stats);
 
     plat_io_close(io);
@@ -141,12 +141,12 @@ static int cmd_boot(void)
 
     if (g_stats.t_apply > 0)
         printf("time: apply      host %8.2f ms   F103 %8.1f - %.1f ms  (copies)\n",
-               g_stats.t_apply, flash_timing_ms(f.n_erase, f.prog_bytes, 0),
+               g_stats.t_apply / 1000.0, flash_timing_ms(f.n_erase, f.prog_bytes, 0),
                flash_timing_ms(f.n_erase, f.prog_bytes, 1));
     if (g_stats.t_verify > 0)
         /* No ECDSA_VERIFY_MS term: format2 scheme 2 is unsigned, no asymmetric verify cost to model. */
         printf("time: verify     host %8.2f ms   F103 %8.1f ms  "
-               "(image_sha256)\n", g_stats.t_verify,
+               "(image_sha256)\n", g_stats.t_verify / 1000.0,
                (double)g_stats.verify_bytes * CB_FLASH_SHA256_CYC_B / (CB_FLASH_MHZ * 1000.0));
     time_report("boot", boot_ms, &f, &g_stats);
     flash_file_close(&f);
@@ -262,7 +262,7 @@ static int usage(void)
 int main(int argc, char **argv)
 {
     int opt_boot_only = 0, opt_confirm_only = 0, opt_no_confirm = 0, opt_session_only = 0;
-    g_stats.clock_ms = now_ms;
+    g_stats.clock_us = now_us;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--flash") && i + 1 < argc)           opt_flash = argv[++i];
         else if (!strcmp(argv[i], "--host") && i + 1 < argc)       opt_host = argv[++i];

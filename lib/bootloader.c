@@ -128,7 +128,7 @@ int bootloader_boot(flash_t *f, log_fn log, void *log_ctx, device_stats_t *stats
         int pending = m.pending_slot;
         log_fmt(log, log_ctx, "boot: applying plan v%u into slot %c",
                m.target_version, 'A' + pending);
-        double t0 = stats_tick(stats);
+        uint32_t t0 = stats_tick(stats);
         const char *reject = plan_check(f, &m, &stats->sha_bytes);
         stats->t_apply = stats_tick(stats) - t0;
         if (reject) {
@@ -161,7 +161,7 @@ int bootloader_boot(flash_t *f, log_fn log, void *log_ctx, device_stats_t *stats
 
     if (m.plan_state == PLAN_TRIAL) {
         if (!verified) {
-            double t0 = stats_tick(stats);
+            uint32_t t0 = stats_tick(stats);
             why = pending_verify(f, &m, stats);
             stats->t_verify = stats_tick(stats) - t0;
             if (why) {

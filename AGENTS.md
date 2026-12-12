@@ -33,7 +33,7 @@ format in octets that `lib/format2*.c` implements):
   time, plus the application's confirm; no threads, transport or clock),
   `bootloader.c/h` (the bootloader's apply/verify/trial boot/unroll/revert;
   includes no session or protocol code), `stats.h` (`device_stats_t`, shared
-  by both; `clock_ms` is the caller's), `protocol.h` (the pure wire
+  by both; `clock_us` is the caller's), `protocol.h` (the pure wire
   protocol), `sha256.c/h`, `util.c/h` (CRC-32, `cb_err_t`, log sink).
 - `middleware/` — everything between the core and a host program:
   `frame.c/h` and `platform_io.h` (framing over the transport seam),
