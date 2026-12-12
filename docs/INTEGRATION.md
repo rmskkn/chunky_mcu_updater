@@ -60,14 +60,25 @@ later, the `rust/` Cargo workspace that produces it) alongside your copy of `lib
 
 ## 4. Compile `lib/` into your firmware
 
-`make dist` builds everything in steps 1-3 (for the one `device.toml` the `DEVICE=` build variable
+`make lib` builds everything in steps 1-3 (for the one `device.toml` the `DEVICE=` build variable
 names) and packages it: `build/dist/chunky/lib/libchunky.a`, plus every header a caller needs --
 `lib/`'s own, the generated `geometry.h`, and the vendored `chunky_format.h` -- flattened into
 `build/dist/chunky/include/`. Linking it from a separate project is one `-I`/`-L`/`-l`:
 
 ```sh
-make DEVICE=yourpart dist
+make DEVICE=yourpart lib
 cc ... -I build/dist/chunky/include your_firmware.c -L build/dist/chunky/lib -lchunky
+```
+
+Plain `make lib` compiles with the host `gcc` and host `CFLAGS`. For your MCU, pass your cross
+toolchain and flags, and give it its own `BUILD=` directory: object rules don't depend on `CC`, so a
+shared `build/` would mix host and target objects.
+
+```sh
+make DEVICE=yourpart BUILD=build/arm CC=arm-none-eabi-gcc AR=arm-none-eabi-ar \
+     CFLAGS="-Os -std=c11 -mcpu=cortex-m3 -mthumb -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter" \
+     lib
+# -> build/arm/dist/chunky/{lib/libchunky.a,include/}
 ```
 
 Verified end to end for this doc: a standalone program outside this repo, implementing only the three
@@ -75,7 +86,7 @@ Verified end to end for this doc: a standalone program outside this repo, implem
 this tree.
 
 If you'd rather compile the sources into your own build system directly instead of linking the archive,
-`make dist`'s own rule in the `Makefile` (the `$(LIBCHUNKY)` target) is the authoritative file list; as of
+`make lib`'s own rule in the `Makefile` (the `$(LIBCHUNKY)` target) is the authoritative file list; as of
 this writing that's:
 
 ```
@@ -88,9 +99,11 @@ rule: `-iquote lib -iquote build/device -iquote rust/chunky_format/c`). Either w
 umbrella header; include `flash.h`, `device.h`, `bootloader.h` and `stats.h` for the pieces you call
 directly.
 
-`lib/` links nothing from libc but `memcpy`, `memset` and `vsnprintf`, plus the three `plat_flash_*`
-functions from step 2 -- confirmed by grepping `lib/*.c` for everything else in this doc's own repo, not
-assumed. No `malloc`, no `printf` family beyond `vsnprintf` into a caller-owned buffer, no exit on error:
+`lib/` links nothing from libc but `memcpy`, `memset`, `memcmp` and `vsnprintf`, plus the three
+`plat_flash_*` functions from step 2; a Cortex-M3 build of `libchunky.a` leaves exactly those symbols
+undefined. It does no floating-point math, so an FPU-less part pulls in no soft-float helpers:
+`device_stats_t` times are integer microseconds from your own `clock_us` (a free-running timer that
+wraps at 2^32 is fine). No `malloc`, no `printf` family beyond `vsnprintf` into a caller-owned buffer, no exit on error:
 every fallible call returns `-1` with the reason in `f->err.msg` or a `cb_err_t` out-parameter, and it's
 your call site that decides what a failure means.
 

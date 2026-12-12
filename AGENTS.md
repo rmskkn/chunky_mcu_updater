@@ -20,8 +20,9 @@ format in octets that `lib/format2*.c` implements):
 
 - `lib/` — the core, free of platform, host and app code. It is built
   seeing only itself and the generated geometry, and links nothing but
-  `memcpy`/`memset`/`vsnprintf` plus the three `plat_flash_*` functions of
-  its own port contract. `flash.c/h` (flash model, meta/journal layout),
+  `memcpy`/`memset`/`memcmp`/`vsnprintf` plus the three `plat_flash_*`
+  functions of its own port contract; it does no floating-point math.
+  `flash.c/h` (flash model, meta/journal layout),
   `flash_port.h` (the opaque flash port lib/ needs; a port implements it),
   `format2.c/h` (format 2's wire contract: the length-checked views over
   `chunky_format.h`, SPEC.md), `format2_geom.c/h` (device geometry mapped to
