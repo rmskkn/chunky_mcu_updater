@@ -175,16 +175,16 @@ needs a message type and its payload bytes; how those bytes got there is entirel
 `middleware/frame.c` (a byte-stream frame: magic, length, type, sequence, CRC-32) over
 `platform/platform_posix.c`'s TCP is one working example, not a requirement.
 
-**Mind device_session_t's footprint before you pick this path on a small MCU.** It buffers the whole
-plan body before applying any of it (`format2_plan_walk()` needs one contiguous buffer), so it embeds
-`plan_buf[DEVICE_PLAN_BUF_CAP]` and `manifest_buf[DEVICE_MANIFEST_BUF_CAP]` -- on this repo's own
-STM32F103CB example (52 KB slots), that's tens of KB, more than the part's own 20 KB of RAM. If your part
-can't spare that, skip `device.c`'s session entirely and drive the lower-level calls yourself as bytes
-arrive: `format2_plan_begin()` on just the 145-byte header, then `format2_plan_walk()` fed one step's
-worth of bytes at a time from your own stream instead of a buffer holding the whole plan, with
-`format2_apply_step()` (lib/format2_plan.c) as the per-step callback that actually programs flash --
-already checking both SPEC.md 6.2.7 rules (destination reads blank, read it back and verify the hash)
-so a streaming caller doesn't have to duplicate that part by hand.
+**device_session_t's footprint.** The session takes the plan as a stream: it checks the 145-byte
+header, then checks and applies each step once its last byte is in, so it holds one step
+(`DEVICE_STEP_BUF_CAP`, 13 bytes plus one chunk), a chunk of COPY scratch and the manifest
+(`DEVICE_MANIFEST_BUF_CAP`), never the whole plan. On this repo's STM32F103CB example (1 KB chunks)
+`sizeof(device_session_t)` is 4144 bytes for a Cortex-M3 build. Add about 2.4 KB of stack for the
+deepest call, `device_session_feed()` down to `format2_apply_step()`, which holds two more chunk-sized
+buffers while it programs and reads back a COPY (`arm-none-eabi-gcc -fstack-usage`). A port that
+frames steps from its own stream can call the same pieces without the session:
+`format2_plan_begin_stream()` on the header, then `format2_step_check()` and `format2_apply_step()` per
+step, which is what `lib/device.c` does.
 
 ## 9. Build the side that plans updates
 

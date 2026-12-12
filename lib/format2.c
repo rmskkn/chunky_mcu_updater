@@ -133,25 +133,34 @@ format2_err_t format2_descriptor_verify(chunky_signed_descriptor_view_t desc,
     return FORMAT2_OK;
 }
 
+/* SPEC.md 6.1.1's refusals that need neither the body length nor the seal. */
+static format2_err_t plan_header_refusals(const uint8_t *buf, size_t len, uint32_t geometry_id,
+                                          chunky_plan_header_view_t *h) {
+    /* The view refuses only a buffer shorter than the header. */
+    if (chunky_plan_header_view(buf, len, h) != 0) {
+        return FORMAT2_ESHORT;
+    }
+    if (memcmp(chunky_plan_header_magic(*h), "CKP2", CHUNKY_PLAN_HEADER_MAGIC_COUNT) != 0) {
+        return FORMAT2_EMAGIC;
+    }
+    if (chunky_plan_header_format(*h) != 2u) {
+        return FORMAT2_EFORMAT;
+    }
+    if (chunky_plan_header_geometry_id(*h) != geometry_id) {
+        return FORMAT2_EGEOMETRY;
+    }
+    return FORMAT2_OK;
+}
+
 format2_err_t format2_plan_begin(const uint8_t *buf, size_t len,
                                  uint32_t geometry_id, uint32_t product_id,
                                  uint32_t floor, uint32_t image_len,
                                  chunky_descriptor_body_view_t *descriptor_body) {
     chunky_plan_header_view_t h;
+    format2_err_t e = plan_header_refusals(buf, len, geometry_id, &h);
 
-    /* SPEC.md 6.1.1: refusals on the header, which is outside the seal. The
-     * view refuses only a buffer shorter than the header. */
-    if (chunky_plan_header_view(buf, len, &h) != 0) {
-        return FORMAT2_ESHORT;
-    }
-    if (memcmp(chunky_plan_header_magic(h), "CKP2", CHUNKY_PLAN_HEADER_MAGIC_COUNT) != 0) {
-        return FORMAT2_EMAGIC;
-    }
-    if (chunky_plan_header_format(h) != 2u) {
-        return FORMAT2_EFORMAT;
-    }
-    if (chunky_plan_header_geometry_id(h) != geometry_id) {
-        return FORMAT2_EGEOMETRY;
+    if (e != FORMAT2_OK) {
+        return e;
     }
     if ((size_t)chunky_plan_header_body_len(h) != len - h.len) {
         return FORMAT2_ELENGTH;
@@ -159,6 +168,126 @@ format2_err_t format2_plan_begin(const uint8_t *buf, size_t len,
 
     return format2_descriptor_verify(chunky_plan_header_descriptor(h), geometry_id, product_id, floor, image_len,
                                      descriptor_body);
+}
+
+format2_err_t format2_plan_begin_stream(const uint8_t *hdr, size_t len,
+                                        uint32_t geometry_id, uint32_t product_id,
+                                        uint32_t floor, uint32_t image_len,
+                                        uint32_t blocks, uint32_t chunks, uint16_t chunk_len,
+                                        chunky_descriptor_body_view_t *descriptor_body) {
+    chunky_plan_header_view_t h;
+    format2_err_t e = plan_header_refusals(hdr, len, geometry_id, &h);
+
+    if (e != FORMAT2_OK) {
+        return e;
+    }
+    /* SPEC.md 6.1.1.3-4: the counts are bounded by the geometry up front;
+     * the receiver checks they are met exactly once the body is in. */
+    if (chunky_plan_header_step_count(h) > blocks + chunks ||
+        (uint64_t)chunky_plan_header_body_len(h) >
+            (uint64_t)blocks * 3u + (uint64_t)chunks * (13u + chunk_len)) {
+        return FORMAT2_ELENGTH;
+    }
+
+    return format2_descriptor_verify(chunky_plan_header_descriptor(h), geometry_id, product_id, floor, image_len,
+                                     descriptor_body);
+}
+
+format2_err_t format2_step_check(const uint8_t *buf, size_t len,
+                                 uint32_t blocks, uint32_t chunks, uint16_t chunk_len,
+                                 long long *last_pos,
+                                 format2_read_active_fn read_active, void *active_ctx,
+                                 uint8_t *scratch,
+                                 format2_step_t *out, size_t *step_len) {
+    chunky_step_view_t v;
+    const chunky_step_erase_view_t *erase;
+    const chunky_step_copy_view_t *copy;
+    const chunky_step_write_view_t *write;
+    format2_step_t s;
+    long long pos;
+    /* SPEC.md 5.4: chunks = blocks * chunks_per_block exactly (chunks =
+     * slot_len/chunk, blocks = slot_len/erase, chunks_per_block = erase/
+     * chunk), so this is chunks_per_block without a separate parameter. */
+    uint32_t chunks_per_block;
+
+    if (blocks == 0u) {
+        return FORMAT2_ERANGE; /* no valid geometry has zero erase blocks */
+    }
+    chunks_per_block = chunks / blocks;
+
+    /* checks that the step, a WRITE's data included, ends inside buf */
+    if (chunky_step_view(buf, len, &v) != 0) {
+        return FORMAT2_ESTEP;
+    }
+
+    memset(&s, 0, sizeof s);
+    s.op = chunky_step_tag(&v);
+    if (chunky_step_as_erase(&v, &erase) == 0) {
+        s.a = chunky_step_erase_block(erase);
+        /* SPEC.md 6.2.5: block < blocks */
+        if (s.a >= blocks) {
+            return FORMAT2_ERANGE;
+        }
+        pos = 2LL * (long long)s.a * (long long)chunks_per_block;
+    } else if (chunky_step_as_copy(&v, &copy) == 0) {
+        s.a = chunky_step_copy_dst(copy);
+        s.b = chunky_step_copy_src(copy);
+        s.hash = chunky_step_copy_hash(copy);
+        /* SPEC.md 6.2.5: dst < chunks, src < chunks */
+        if (s.a >= chunks || s.b >= chunks) {
+            return FORMAT2_ERANGE;
+        }
+        pos = 2LL * (long long)s.a + 1;
+    } else if (chunky_step_as_write(&v, &write) == 0) {
+        s.a = chunky_step_write_dst(write);
+        s.b = chunky_step_write_data_count(write);
+        s.hash = chunky_step_write_hash(write);
+        s.data = chunky_step_write_data(write);
+        /* SPEC.md 6.2.4: a WRITE's count MUST equal chunk */
+        if (s.b != chunk_len) {
+            return FORMAT2_EDATALEN;
+        }
+        /* SPEC.md 6.2.5: dst < chunks */
+        if (s.a >= chunks) {
+            return FORMAT2_ERANGE;
+        }
+        pos = 2LL * (long long)s.a + 1;
+    } else {
+        return FORMAT2_ESTEP;
+    }
+    /* SPEC.md 5.4/6.2.6 */
+    if (pos <= *last_pos) {
+        return FORMAT2_EORDER;
+    }
+    *last_pos = pos;
+
+    /* SPEC.md 6.2.7, by op: a WRITE's data and a COPY's source MUST
+     * have the hash the step names. Destination-blank and read-back
+     * checks are the flash port's job (see lib/format2.h's scope
+     * note), not this decoder's. */
+    if (s.op == CHUNKY_STEP_WRITE) {
+        uint8_t got[FORMAT2_CHUNK_HASH_LEN];
+        format2_chunk_hash(s.data, s.b, got);
+        if (memcmp(got, s.hash, FORMAT2_CHUNK_HASH_LEN) != 0) {
+            return FORMAT2_EDATA;
+        }
+    } else if (s.op == CHUNKY_STEP_COPY) {
+        uint8_t got[FORMAT2_CHUNK_HASH_LEN];
+        if (read_active == NULL) {
+            return FORMAT2_ENOACTIVE;
+        }
+        if (read_active(active_ctx, s.b, scratch, chunk_len) != 0) {
+            return FORMAT2_ESOURCE_UNREADABLE;
+        }
+        format2_chunk_hash(scratch, chunk_len, got);
+        if (memcmp(got, s.hash, FORMAT2_CHUNK_HASH_LEN) != 0) {
+            return FORMAT2_ESOURCE;
+        }
+    }
+
+    *out = s;
+    *step_len = v.len;
+    return FORMAT2_OK;
 }
 
 int format2_plan_walk(const uint8_t *buf, size_t len, uint32_t step_count,
@@ -170,10 +299,6 @@ int format2_plan_walk(const uint8_t *buf, size_t len, uint32_t step_count,
     /* SPEC.md 5.4: every step's position must be strictly greater than the
      * one before it; -1 sorts before any real position (>= 0). */
     long long last_pos = -1;
-    /* SPEC.md 5.4: chunks = blocks * chunks_per_block exactly (chunks =
-     * slot_len/chunk, blocks = slot_len/erase, chunks_per_block = erase/
-     * chunk), so this is chunks_per_block without a separate parameter. */
-    uint32_t chunks_per_block;
     uint32_t n;
 
     if (len < CHUNKY_PLAN_HEADER_LEN) {
@@ -182,95 +307,27 @@ int format2_plan_walk(const uint8_t *buf, size_t len, uint32_t step_count,
     if (blocks == 0u) {
         return -(int)FORMAT2_ERANGE; /* no valid geometry has zero erase blocks */
     }
-    chunks_per_block = chunks / blocks;
 
     for (n = 0; n < step_count; n++) {
-        chunky_step_view_t v;
-        const chunky_step_erase_view_t *erase;
-        const chunky_step_copy_view_t *copy;
-        const chunky_step_write_view_t *write;
         format2_step_t s;
-        long long pos;
+        size_t step_len;
+        format2_err_t e;
         int rc;
 
         if (at == len) {
             return -(int)FORMAT2_ESTEP;
         }
-        /* checks that the step, a WRITE's data included, ends inside buf */
-        if (chunky_step_view(buf + at, len - at, &v) != 0) {
-            return -(int)FORMAT2_ESTEP;
-        }
-
-        memset(&s, 0, sizeof s);
-        s.op = chunky_step_tag(&v);
-        if (chunky_step_as_erase(&v, &erase) == 0) {
-            s.a = chunky_step_erase_block(erase);
-            /* SPEC.md 6.2.5: block < blocks */
-            if (s.a >= blocks) {
-                return -(int)FORMAT2_ERANGE;
-            }
-            pos = 2LL * (long long)s.a * (long long)chunks_per_block;
-        } else if (chunky_step_as_copy(&v, &copy) == 0) {
-            s.a = chunky_step_copy_dst(copy);
-            s.b = chunky_step_copy_src(copy);
-            s.hash = chunky_step_copy_hash(copy);
-            /* SPEC.md 6.2.5: dst < chunks, src < chunks */
-            if (s.a >= chunks || s.b >= chunks) {
-                return -(int)FORMAT2_ERANGE;
-            }
-            pos = 2LL * (long long)s.a + 1;
-        } else if (chunky_step_as_write(&v, &write) == 0) {
-            s.a = chunky_step_write_dst(write);
-            s.b = chunky_step_write_data_count(write);
-            s.hash = chunky_step_write_hash(write);
-            s.data = chunky_step_write_data(write);
-            /* SPEC.md 6.2.4: a WRITE's count MUST equal chunk */
-            if (s.b != chunk_len) {
-                return -(int)FORMAT2_EDATALEN;
-            }
-            /* SPEC.md 6.2.5: dst < chunks */
-            if (s.a >= chunks) {
-                return -(int)FORMAT2_ERANGE;
-            }
-            pos = 2LL * (long long)s.a + 1;
-        } else {
-            return -(int)FORMAT2_ESTEP;
-        }
-        /* SPEC.md 5.4/6.2.6 */
-        if (pos <= last_pos) {
-            return -(int)FORMAT2_EORDER;
-        }
-        last_pos = pos;
-
-        /* SPEC.md 6.2.7, by op: a WRITE's data and a COPY's source MUST
-         * have the hash the step names. Destination-blank and read-back
-         * checks are the flash port's job (see lib/format2.h's scope
-         * note), not this decoder's. */
-        if (s.op == CHUNKY_STEP_WRITE) {
-            uint8_t got[FORMAT2_CHUNK_HASH_LEN];
-            format2_chunk_hash(s.data, s.b, got);
-            if (memcmp(got, s.hash, FORMAT2_CHUNK_HASH_LEN) != 0) {
-                return -(int)FORMAT2_EDATA;
-            }
-        } else if (s.op == CHUNKY_STEP_COPY) {
-            uint8_t got[FORMAT2_CHUNK_HASH_LEN];
-            if (read_active == NULL) {
-                return -(int)FORMAT2_ENOACTIVE;
-            }
-            if (read_active(active_ctx, s.b, scratch, chunk_len) != 0) {
-                return -(int)FORMAT2_ESOURCE_UNREADABLE;
-            }
-            format2_chunk_hash(scratch, chunk_len, got);
-            if (memcmp(got, s.hash, FORMAT2_CHUNK_HASH_LEN) != 0) {
-                return -(int)FORMAT2_ESOURCE;
-            }
+        e = format2_step_check(buf + at, len - at, blocks, chunks, chunk_len, &last_pos,
+                               read_active, active_ctx, scratch, &s, &step_len);
+        if (e != FORMAT2_OK) {
+            return -(int)e;
         }
 
         rc = fn(ctx, &s, n);
         if (rc != 0) {
             return rc;
         }
-        at += v.len;
+        at += step_len;
     }
     if (at != len) {
         return -(int)FORMAT2_ELENGTH; /* SPEC.md 5.3: never read past body length as steps */

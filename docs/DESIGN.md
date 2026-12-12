@@ -340,21 +340,23 @@ acknowledgement, no separate reject message for a bad manifest.
 | → server | `STATUS` | plan state, booted version, trial result (`lib/protocol.h`'s `msg2_status_t`; not sent by the current session, reserved) |
 
 **No per-step wire exchange.** A step is never acknowledged individually and
-the device never NAKs mid-plan: the whole plan is received, decoded and
-applied in one pass (`format2_plan_walk()`, SPEC.md section 6), and only
-the *result* of that -- every step applied and the finished image
+the device never NAKs mid-plan. The device takes the plan as a byte stream
+(SPEC.md 5.3): it checks the 145-byte header as soon as it is in, then checks
+and applies each step as soon as the step's last byte arrives
+(`format2_step_check()`, then `format2_apply_step()`), so it holds one step in
+RAM, never the whole plan. A refusal stops the applying but is held until
+`PLAN_END`; only the *result* -- every step applied and the finished image
 re-verified, or the exact refusal -- goes back as one `STEP_ACK`/`STEP_NAK`.
-The checks happen in the order SPEC.md section 6 specifies, over the whole
-buffer the device already holds.
+The checks happen in the order SPEC.md section 6 specifies.
 
-**Authenticating a plan before the first byte is written.** `format2_plan_begin()`
+**Authenticating a plan before the first byte is written.** `format2_plan_begin_stream()`
 (SPEC.md 4.3, 6.1) checks the header before any flash write, in three stages:
 refusals that need no key (magic, format, geometry id, step count and body
 length bounds, the raw descriptor body's own fields), then the seal over the
 exact 64 sealed body bytes, then -- only once the seal has passed -- product
 id, geometry id again from the now-sealed copy, and the security counter
 against the device's own anti-rollback floor. A caller never gets a product
-id or security counter it has not paid a seal check for. `format2_plan_walk()`
+id or security counter it has not paid a seal check for. `format2_step_check()`
 then checks each step in turn (SPEC.md 6.2): op known and in range, position
 strictly increasing, a WRITE's data against its own carried hash, a COPY's
 source (read from the active slot) against its own carried hash. There is no
@@ -506,9 +508,9 @@ idempotent, so a power cut during unroll just means unroll runs again.
 | Power loss mid flash program | That chunk ends up neither blank nor matching anything; the next manifest reports it `UNREADABLE` or with a wrong hash, and the next plan erases and rewrites it |
 | Power loss right after `COMMIT`, before reboot | `plan_state` is still `STAGING`, armed; the next boot's verify (Section 7 step 3) runs exactly as if the reboot had happened on schedule |
 | Power loss during meta write | The other bank with the lower generation is still consistent |
-| A `WRITE`'s data (or a `COPY`'s source) doesn't match its own carried hash | `format2_plan_walk()` stops there and the session NAKs the whole plan; whatever earlier steps in the *same* plan already landed stays in the pending slot -- same situation as any interrupted transfer, picked up by the next session's re-diff |
+| A `WRITE`'s data (or a `COPY`'s source) doesn't match its own carried hash | `format2_step_check()` stops the plan there and the session NAKs it at `PLAN_END`; whatever earlier steps in the *same* plan already landed stays in the pending slot -- same situation as any interrupted transfer, picked up by the next session's re-diff |
 | Server sends a wrong target | The finished image's own `image_sha256` (under the seal) won't match → unroll |
-| A plan whose seal doesn't check out, or whose geometry/product id/security floor is wrong | Refused at `format2_plan_begin()`, before any flash write |
+| A plan whose seal doesn't check out, or whose geometry/product id/security floor is wrong | Refused at `format2_plan_begin_stream()`, before any flash write |
 | The finished image's descriptor isn't byte for byte what the plan header announced (SPEC.md 6.3, `WrongImage`) | `STEP_NAK`; never marked staged |
 | Meta bank written without `dev_key` | Its `mac` fails; the previous generation is used |
 | A `TRIAL` or `STAGING` meta forged to name the *active* slot as pending | Dropped without touching either slot's descriptor (`lib/bootloader.c` checks this explicitly before unroll/revert) |
@@ -560,7 +562,7 @@ behavior; each place it matters is called out as it comes up.
 * The anti-rollback mechanism that *is* live today does not depend on
   signing at all: `security_floor` (`meta_t`, raised only by
   `device_confirm()`, SPEC.md 12.4) refuses a sealed descriptor whose
-  security counter is below it, in `format2_plan_begin()`'s stage-3 checks
+  security counter is below it, in `format2_plan_begin_stream()`'s stage-3 checks
   (Section 6) and again at every boot and trial boot (Section 7) -- so a
   forged meta cannot stage or trial-boot an image below the floor, the same
   property this document's original monotonic-`version` check was for,
@@ -628,8 +630,8 @@ read only after the seal has passed:
 
 | When | Check | Cost (scheme 2, as built; scheme 1 would add a seal verify) |
 |---|---|---|
-| Update session, on `PLAN` (`format2_plan_begin`) | stages 1-3 above, over the plan header's copy of the descriptor; before any flash write | stage 1 + a SHA-256 of 64 bytes |
-| Update session, per step (`format2_plan_walk`) | each `WRITE`'s data, each `COPY`'s source, against its own carried chunk hash | one 8-byte-truncated SHA-256 per step |
+| Update session, on `PLAN` (`format2_plan_begin_stream`) | stages 1-3 above, over the plan header's copy of the descriptor; before any flash write | stage 1 + a SHA-256 of 64 bytes |
+| Update session, per step (`format2_step_check`) | each `WRITE`'s data, each `COPY`'s source, against its own carried chunk hash | one 8-byte-truncated SHA-256 per step |
 | Update session, at finish | the written image's `image_sha256`; its descriptor byte for byte the one the plan header announced | one hash of the whole image (≈18 ms at 72 MHz for a 52 KB slot) |
 | Bootloader, before trial (Section 7 step 3) | stages 1-3 again, over the pending slot's own flashed descriptor, plus the full `image_sha256` | ≈18 ms |
 | Bootloader, on every normal boot | the same whole check, again, not a cheaper shortcut (Section 7 step 6) | ≈18 ms |

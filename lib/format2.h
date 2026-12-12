@@ -117,6 +117,19 @@ format2_err_t format2_plan_begin(const uint8_t *buf, size_t len,
                                  uint32_t floor, uint32_t image_len,
                                  chunky_descriptor_body_view_t *descriptor_body);
 
+/* format2_plan_begin() for a receiver that takes the body as a stream
+ * (SPEC.md 5.3) and so holds only the 145-byte header when it must decide.
+ * In place of "body length equals what arrived", it checks step count
+ * <= blocks + chunks and body length <= blocks*3 + chunks*(13 + chunk_len)
+ * (SPEC.md 6.1.1.3-4, FORMAT2_ELENGTH); the caller checks that both are met
+ * exactly once the body is in (SPEC.md 6.3.1). Same descriptor checks and
+ * same *descriptor_body as format2_plan_begin(). */
+format2_err_t format2_plan_begin_stream(const uint8_t *hdr, size_t len,
+                                        uint32_t geometry_id, uint32_t product_id,
+                                        uint32_t floor, uint32_t image_len,
+                                        uint32_t blocks, uint32_t chunks, uint16_t chunk_len,
+                                        chunky_descriptor_body_view_t *descriptor_body);
+
 /* One decoded step (SPEC.md section 5.2), already checked against its
  * carried hash by the time format2_plan_walk's callback sees it: a WRITE's
  * data matched its hash, and a COPY's source (read through
@@ -171,6 +184,19 @@ int format2_plan_walk(const uint8_t *buf, size_t len, uint32_t step_count,
                       format2_read_active_fn read_active, void *active_ctx,
                       uint8_t *scratch,
                       format2_step_fn fn, void *ctx);
+
+/* One step of format2_plan_walk(), for a receiver that frames steps itself
+ * (SPEC.md 5.3): the step must start at buf and end inside its len bytes.
+ * Runs the same per-step checks in the same order, with *last_pos carrying
+ * the order check from one step to the next (start it at -1). On FORMAT2_OK,
+ * *out is the decoded step (its pointers are slices into buf) and *step_len
+ * its length in bytes; otherwise the positive format2_err_t. */
+format2_err_t format2_step_check(const uint8_t *buf, size_t len,
+                                 uint32_t blocks, uint32_t chunks, uint16_t chunk_len,
+                                 long long *last_pos,
+                                 format2_read_active_fn read_active, void *active_ctx,
+                                 uint8_t *scratch,
+                                 format2_step_t *out, size_t *step_len);
 
 /* One decoded manifest chunk entry: HASH carries 8 bytes, BLANK and
  * UNREADABLE carry none (hash is NULL). Tag values are chunky_format.h's

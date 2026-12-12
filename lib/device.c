@@ -100,35 +100,29 @@ int device_session_start(device_session_t *s, flash_t *f,
     return DEV_PENDING;
 }
 
-/* Buffers one MSG2_PLAN fragment: off:u16, len:u16, then the bytes (PLAN2_FRAG_HDR, lib/protocol.h). */
-static int on_plan_frag(device_session_t *s, const uint8_t *pay, size_t n)
+/* Refuses the plan: records why and stops applying. Fragments are still taken (and dropped) up to
+ * PLAN_END, where the NAK goes out: one reply per plan, the one the server waits for
+ * (docs/DESIGN.md 6). What earlier steps already wrote into the pending slot stays (SPEC.md 6). */
+static void refuse(device_session_t *s, uint8_t code, const char *fmt, ...)
 {
-    uint16_t off, len;
-    if (n < PLAN2_FRAG_HDR) return fail(s, "short PLAN fragment (%zu B)", n);
-    memcpy(&off, pay, 2);
-    memcpy(&len, pay + 2, 2);
-    if (off != s->plan_got || (size_t)off + len > sizeof s->plan_buf || len > n - PLAN2_FRAG_HDR)
-        return fail(s, "bad PLAN fragment (off=%u len=%u, have %zu B)", off, len, s->plan_got);
-    memcpy(s->plan_buf + off, pay + PLAN2_FRAG_HDR, len);
-    s->plan_got += len;
-    s->state = S_PLAN;
-    return DEV_PENDING;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(s->error, sizeof s->error, fmt, ap);
+    va_end(ap);
+    s->refused = code;
 }
 
-static int on_plan_end(device_session_t *s)
+/* SPEC.md 6.1, run as soon as the 145 header bytes are in. No flash write happens before it passes. */
+static void plan_header(device_session_t *s)
 {
-    chunky_descriptor_body_view_t body;
     chunky_plan_header_view_t h;
-    format2_apply_ctx_t actx;
-    format2_err_t e;
-    uint32_t step_count;
-    int rc;
-
-    e = format2_plan_begin(s->plan_buf, s->plan_got, format2_geometry_id(), CB_PRODUCT_ID,
-                           s->security_floor, (uint32_t)FORMAT2_IMAGE_LEN, &body);
+    format2_err_t e = format2_plan_begin_stream(s->hdr, sizeof s->hdr, format2_geometry_id(), CB_PRODUCT_ID,
+                                                s->security_floor, (uint32_t)FORMAT2_IMAGE_LEN,
+                                                (uint32_t)FORMAT2_BLOCKS, (uint32_t)FORMAT2_CHUNKS,
+                                                (uint16_t)FORMAT2_CHUNK_LEN, &s->body);
     if (e != FORMAT2_OK) {
-        ack(s, (uint8_t)e);
-        return fail(s, "format2: plan refused: %s", format2_err_str(e));
+        refuse(s, (uint8_t)e, "format2: plan refused: %s", format2_err_str(e));
+        return;
     }
 
     /* SPEC.md 6.1.5, checked once the header itself is otherwise good (a malformed plan is
@@ -138,40 +132,157 @@ static int on_plan_end(device_session_t *s)
      * snapshot (device_session_t's own field comment), so a trial begun after this session
      * started can't be missed, and nothing it checks here can have changed since. */
     if (s->plan_state != PLAN_NONE && s->plan_state != PLAN_COMMITTED) {
-        ack(s, (uint8_t)FORMAT2_ENOTCONFIRMED);
-        return fail(s, "format2: %s", format2_err_str(FORMAT2_ENOTCONFIRMED));
+        refuse(s, (uint8_t)FORMAT2_ENOTCONFIRMED, "format2: %s", format2_err_str(FORMAT2_ENOTCONFIRMED));
+        return;
     }
 
-    /* format2_plan_begin() already confirmed the header is long enough; this view is defensive, not reachable. */
-    if (chunky_plan_header_view(s->plan_buf, s->plan_got, &h) != 0)
-        return fail(s, "format2: plan header too short");
-    step_count = chunky_plan_header_step_count(h);
+    /* format2_plan_begin_stream() already confirmed the header is long enough; this view is defensive, not reachable. */
+    if (chunky_plan_header_view(s->hdr, sizeof s->hdr, &h) != 0) {
+        refuse(s, (uint8_t)FORMAT2_ESHORT, "format2: plan header too short");
+        return;
+    }
+    s->step_count = chunky_plan_header_step_count(h);
+    s->body_len   = chunky_plan_header_body_len(h);
+    s->last_pos   = -1;
 
-    s->pending_slot = OTHER_SLOT(s->active_slot);
-    actx.f = s->f;
-    actx.dfu_slot = s->pending_slot;
-    actx.active_slot = s->active_slot;
+    s->pending_slot     = OTHER_SLOT(s->active_slot);
+    s->actx.f           = s->f;
+    s->actx.dfu_slot    = s->pending_slot;
+    s->actx.active_slot = s->active_slot;
+}
+
+/* SPEC.md 6.2 on the one complete step in step[], then applies it: format2_apply_step() checks
+ * the destination reads blank, programs it and reads it back (SPEC.md 6.2.7). */
+static void plan_step(device_session_t *s)
+{
+    format2_step_t st;
+    size_t len;
+    format2_err_t e = format2_step_check(s->step, s->step_got, (uint32_t)FORMAT2_BLOCKS,
+                                         (uint32_t)FORMAT2_CHUNKS, (uint16_t)FORMAT2_CHUNK_LEN,
+                                         &s->last_pos, format2_read_active, &s->actx, s->scratch,
+                                         &st, &len);
+    if (e == FORMAT2_OK && len != s->step_got)
+        e = FORMAT2_ESTEP;   /* the bytes are not exactly one step (SPEC.md 6.2.2) */
+    if (e != FORMAT2_OK) {
+        refuse(s, (uint8_t)e, "format2: plan walk refused: %s", format2_err_str(e));
+        return;
+    }
+    if (format2_apply_step(&s->actx, &st, s->steps_done) != 0) {
+        refuse(s, NAK2_FLASH_FAIL, "format2: apply: %s", s->f->err.msg);
+        return;
+    }
+    s->steps_done++;
+    s->step_got = 0;
+}
+
+/* Takes n plan bytes in stream order: the header, then each step framed from its own head
+ * (SPEC.md 5.3), so a step never needs more than DEVICE_STEP_BUF_CAP bytes whatever the stream
+ * says. Once the plan is refused the rest is only counted, for the fragment offsets. */
+static void plan_bytes(device_session_t *s, const uint8_t *p, size_t n)
+{
+    while (n > 0 && !s->refused) {
+        size_t k;
+
+        if (s->plan_got < CHUNKY_PLAN_HEADER_LEN) {
+            k = CHUNKY_PLAN_HEADER_LEN - s->plan_got;
+            if (k > n) k = n;
+            memcpy(s->hdr + s->plan_got, p, k);
+            s->plan_got += (uint32_t)k;
+            p += k;
+            n -= k;
+            if (s->plan_got == CHUNKY_PLAN_HEADER_LEN) plan_header(s);
+            continue;
+        }
+
+        if (s->step_got == 0) {
+            if (s->steps_done == s->step_count) {
+                refuse(s, (uint8_t)FORMAT2_ELENGTH, "format2: plan walk refused: %s",
+                       format2_err_str(FORMAT2_ELENGTH));
+                break;
+            }
+            s->step_need = 1;   /* the op byte */
+        }
+        k = s->step_need - s->step_got;
+        if (k > n) k = n;
+        /* SPEC.md 6.2.3: the step fits in what is left of the body length */
+        if ((size_t)(s->plan_got - CHUNKY_PLAN_HEADER_LEN) + k > s->body_len) {
+            refuse(s, (uint8_t)FORMAT2_ELENGTH, "format2: plan walk refused: %s",
+                   format2_err_str(FORMAT2_ELENGTH));
+            break;
+        }
+        memcpy(s->step + s->step_got, p, k);
+        s->step_got += k;
+        s->plan_got += (uint32_t)k;
+        p += k;
+        n -= k;
+        if (s->step_got < s->step_need) continue;
+
+        if (s->step_need == 1) {
+            /* SPEC.md 5.3.1-2: the op names the head length */
+            if (s->step[0] == CHUNKY_STEP_ERASE) {
+                s->step_need += CHUNKY_STEP_ERASE_HEAD_LEN;
+            } else if (s->step[0] == CHUNKY_STEP_COPY) {
+                s->step_need += CHUNKY_STEP_COPY_HEAD_LEN;
+            } else if (s->step[0] == CHUNKY_STEP_WRITE) {
+                s->step_need += CHUNKY_STEP_WRITE_HEAD_LEN;
+            } else {
+                refuse(s, (uint8_t)FORMAT2_ESTEP, "format2: plan walk refused: %s",
+                       format2_err_str(FORMAT2_ESTEP));
+            }
+        } else if (s->step[0] == CHUNKY_STEP_WRITE && s->step_need == 1 + CHUNKY_STEP_WRITE_HEAD_LEN) {
+            /* SPEC.md 5.3.3: a WRITE's count must be one chunk before any of its data is read */
+            uint16_t count = (uint16_t)(s->step[3] | (s->step[4] << 8));
+            if (count != FORMAT2_CHUNK_LEN) {
+                refuse(s, (uint8_t)FORMAT2_EDATALEN, "format2: plan walk refused: %s",
+                       format2_err_str(FORMAT2_EDATALEN));
+            } else {
+                s->step_need += count;
+            }
+        } else {
+            plan_step(s);
+        }
+    }
+    s->plan_got += (uint32_t)n;
+}
+
+/* One MSG2_PLAN fragment: off:u16, len:u16, then the bytes (PLAN2_FRAG_HDR, lib/protocol.h). off is
+ * the stream offset's low 16 bits, the same truncation server_session.c's send_fragmented() makes. */
+static int on_plan_frag(device_session_t *s, const uint8_t *pay, size_t n)
+{
+    uint16_t off, len;
+    if (n < PLAN2_FRAG_HDR) return fail(s, "short PLAN fragment (%zu B)", n);
+    memcpy(&off, pay, 2);
+    memcpy(&len, pay + 2, 2);
+    if (off != (uint16_t)s->plan_got || len > n - PLAN2_FRAG_HDR)
+        return fail(s, "bad PLAN fragment (off=%u len=%u, have %lu B)", off, len,
+                    (unsigned long)s->plan_got);
 
     uint32_t t0 = stats_tick(s->stats);
-    rc = format2_plan_walk(s->plan_buf, s->plan_got, step_count,
-                           (uint32_t)FORMAT2_BLOCKS, (uint32_t)FORMAT2_CHUNKS,
-                           (uint16_t)FORMAT2_CHUNK_LEN,
-                           format2_read_active, &actx, s->scratch,
-                           format2_apply_step, &actx);
-    s->stats->t_stage = stats_tick(s->stats) - t0;
+    plan_bytes(s, pay + PLAN2_FRAG_HDR, len);
+    s->stats->t_stage += stats_tick(s->stats) - t0;
+    s->state = S_PLAN;
+    return DEV_PENDING;
+}
+
+static int on_plan_end(device_session_t *s)
+{
     s->stats->sha_bytes += s->plan_got;
-    if (rc != 0) {
-        /* rc == -1 here is always a flash failure, never a format2_err_t: FORMAT2_ESHORT is the only error that negates to -1, and it only fires before any step runs, which the length check above already ruled out. */
-        if (rc == -1) {
-            ack(s, NAK2_FLASH_FAIL);
-            return fail(s, "format2: apply: %s", s->f->err.msg);
-        }
-        ack(s, (uint8_t)(-rc));
-        return fail(s, "format2: plan walk refused: %s", format2_err_str((format2_err_t)(-rc)));
+
+    if (!s->refused && s->plan_got < CHUNKY_PLAN_HEADER_LEN)
+        refuse(s, (uint8_t)FORMAT2_ESHORT, "format2: plan refused: %s", format2_err_str(FORMAT2_ESHORT));
+    /* SPEC.md 6.3.1: exactly body length bytes consumed, exactly step count steps applied */
+    if (!s->refused && s->plan_got - CHUNKY_PLAN_HEADER_LEN != s->body_len)
+        refuse(s, (uint8_t)FORMAT2_ELENGTH, "format2: plan walk refused: %s", format2_err_str(FORMAT2_ELENGTH));
+    if (!s->refused && s->steps_done != s->step_count)
+        refuse(s, (uint8_t)FORMAT2_ESTEP, "format2: plan walk refused: %s", format2_err_str(FORMAT2_ESTEP));
+    if (s->refused) {
+        ack(s, s->refused);
+        s->state = S_DONE;
+        return DEV_ERROR;
     }
 
     /* SPEC.md 6.3 steps 2-3: every step applied and read back clean (format2_apply_step, SPEC.md
-     * 6.2.7) is not yet "the image format2_plan_begin() sealed is now in the slot" -- a step
+     * 6.2.7) is not yet "the image format2_plan_begin_stream() sealed is now in the slot" -- a step
      * reordering (or reorder-then-replay) could leave a *different*, still self-consistent image
      * there. Re-verify the slot from scratch, then compare its descriptor body, byte for byte,
      * against the header's announced one (WrongImage) before telling the server this staged. */
@@ -184,21 +295,21 @@ static int on_plan_end(device_session_t *s)
             ack(s, (uint8_t)ve);
             return fail(s, "format2: staged image failed to verify: %s", format2_err_str(ve));
         }
-        if (staged_body.len != body.len || memcmp(staged_body.p, body.p, body.len) != 0) {
+        if (staged_body.len != s->body.len || memcmp(staged_body.p, s->body.p, s->body.len) != 0) {
             ack(s, (uint8_t)FORMAT2_EWRONGIMAGE);
             return fail(s, "format2: %s", format2_err_str(FORMAT2_EWRONGIMAGE));
         }
     }
 
-    /* Stages the outcome into meta_t for lib/bootloader.c's existing PLAN_STAGING->TRIAL transition; op[]/src_slot[]/src_index[]/target_hash[] stay zeroed since format2_plan_walk() above already applied everything live, so the boot-time apply loop has nothing left to do. */
+    /* Stages the outcome into meta_t for lib/bootloader.c's existing PLAN_STAGING->TRIAL transition; op[]/src_slot[]/src_index[]/target_hash[] stay zeroed since every step was already applied live as it arrived, so the boot-time apply loop has nothing left to do. */
     uint32_t tp0 = stats_tick(s->stats);
     meta_load(s->f, &s->np);
     meta_reset_plan(&s->np);
     s->np.plan_state     = PLAN_STAGING;
     s->np.pending_slot   = (uint8_t)s->pending_slot;
-    s->np.target_version = chunky_descriptor_body_version(body);
-    s->np.image_len       = chunky_descriptor_body_image_len(body);
-    s->np.step_count      = (uint16_t)step_count;
+    s->np.target_version = chunky_descriptor_body_version(s->body);
+    s->np.image_len       = chunky_descriptor_body_image_len(s->body);
+    s->np.step_count      = (uint16_t)s->step_count;
     if (meta_store(s->f, &s->np) < 0) {
         ack(s, NAK2_FLASH_FAIL);
         return fail(s, "persisting the plan: %s", s->f->err.msg);
@@ -206,7 +317,7 @@ static int on_plan_end(device_session_t *s)
     s->stats->t_persist = stats_tick(s->stats) - tp0;
 
     log_fmt(s->log, s->log_ctx, "device: plan v%u, %u steps, applied into slot %c",
-           s->np.target_version, step_count, 'A' + s->pending_slot);
+           s->np.target_version, s->step_count, 'A' + s->pending_slot);
     ack(s, 0);
 
     s->state = S_COMMIT;

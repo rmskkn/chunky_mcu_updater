@@ -74,10 +74,10 @@ typedef struct {
     uint8_t   running_sha256[32];
 } msg2_hello_t;
 
-/* MSG2_PLAN fragments the plan stream (SPEC.md 6.1: 145 B header + body): off:u16, len:u16, then bytes, in order. MSG2_PLAN_END closes the buffer; format2_plan_walk() then runs over it whole (bulk delivery, not per-step). */
+/* MSG2_PLAN fragments the plan stream (SPEC.md 6.1: 145 B header + body): off:u16, len:u16, then bytes, in order; off is the stream offset's low 16 bits. The device checks and applies each step as its bytes arrive (lib/device.c); MSG2_PLAN_END closes the stream. */
 #define PLAN2_FRAG_HDR 4
 
-/* Sent once, after the whole plan is applied, not per step (bulk delivery): code is 0 on ACK, a format2_err_t on NAK, or 0xFF for a flash fault with no format2_err_t code. */
+/* Sent once, at MSG2_PLAN_END, not per step: code is 0 on ACK, a format2_err_t on NAK, or 0xFF for a flash fault with no format2_err_t code. */
 typedef struct { uint8_t code; } msg2_step_ack_t;
 #define NAK2_FLASH_FAIL 0xFFu
 

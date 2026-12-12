@@ -22,14 +22,21 @@ enum {
     DEV_ERROR         /* protocol or input fault; the reason is in error */
 };
 
-/* The device's update session (SPEC.md): fed one message at a time; buffers the whole plan body and applies every step live during the session (format2_plan_walk() needs one contiguous buffer), so the bootloader has nothing left to apply. */
+/* The device's update session (SPEC.md): fed one message at a time. It takes the plan as a stream
+ * (SPEC.md 5.3, 8.1): the 145-byte header is checked as soon as it is in, before any flash write,
+ * then each step is checked and applied as soon as its last byte arrives. RAM is one step, never
+ * the whole plan, so the bootloader has nothing left to apply. */
 
-/* Worst-case plan size: header plus every sector ERASEd/WRITE-fragmented (COPY is smaller); compile-time-sized since lib/ has no malloc (AGENTS.md), small enough to afford (tens of KB) on this device class. */
+/* Worst-case plan size: header plus every sector ERASEd/WRITE-fragmented (COPY is smaller). The
+ * session does not buffer a plan; this sizes a sender's buffer (the server, tests/auth_test.c). */
 #define DEVICE_PLAN_BUF_CAP \
     (CHUNKY_PLAN_HEADER_LEN + (size_t)FORMAT2_BLOCKS * 16u + (size_t)SLOT_SIZE)
 
 /* format2_manifest_build()'s stated bound (lib/format2_manifest.h): 13 B header plus up to 2*FORMAT2_CHUNKS entries of 9 B each. */
 #define DEVICE_MANIFEST_BUF_CAP (13u + 2u * (size_t)FORMAT2_CHUNKS * 9u)
+
+/* The longest step: a WRITE's 13-byte op and head, then one chunk (SPEC.md 5.3). */
+#define DEVICE_STEP_BUF_CAP (13u + (size_t)FORMAT2_CHUNK_LEN)
 
 typedef struct {
     char error[96];   /* why the last call returned DEV_ERROR */
@@ -49,9 +56,21 @@ typedef struct {
     uint32_t        security_floor;   /* meta_t.security_floor at session start; this plan's anti-rollback gate */
     uint8_t         plan_state;       /* meta_t.plan_state at session start; never changes mid-session; gates NotConfirmed (SPEC.md 6.1.5) */
     meta_t          np;               /* the plan being staged */
-    size_t          plan_got;         /* plan bytes buffered so far */
-    uint8_t         plan_buf[DEVICE_PLAN_BUF_CAP];
-    uint8_t         scratch[FORMAT2_CHUNK_LEN];  /* format2_plan_walk()'s COPY-source scratch */
+
+    /* The plan stream. */
+    uint8_t         refused;          /* 0, or the STEP_NAK code once the plan is refused; the NAK goes out at PLAN_END */
+    uint32_t        plan_got;         /* plan bytes received so far, header included */
+    uint8_t         hdr[CHUNKY_PLAN_HEADER_LEN];
+    chunky_descriptor_body_view_t body; /* the header's sealed descriptor body: a view into hdr, so the session must not move once started */
+    uint32_t        step_count;       /* from the header */
+    uint32_t        body_len;         /* from the header */
+    uint32_t        steps_done;
+    long long       last_pos;         /* format2_step_check()'s order state */
+    format2_apply_ctx_t actx;
+    size_t          step_got;         /* bytes of the current step in step[] */
+    size_t          step_need;        /* bytes the current step needs, as far as its head tells yet */
+    uint8_t         step[DEVICE_STEP_BUF_CAP];
+    uint8_t         scratch[FORMAT2_CHUNK_LEN];  /* format2_step_check()'s COPY-source scratch */
     uint8_t         manifest_buf[DEVICE_MANIFEST_BUF_CAP];
 } device_session_t;
 

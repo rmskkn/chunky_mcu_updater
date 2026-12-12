@@ -87,17 +87,16 @@ static int build_plan(flash_t *f, int active_slot, const uint8_t *target_img,
     return format2_plan_build_from_active_slot(f, active_slot, target_img, g_scratch, out, out_cap, out_len);
 }
 
-/* Fragments buf as MSG2_PLAN+MSG2_PLAN_END, same shape as server_session.c's send_fragmented(), straight into device_session_feed() since this test plays the server's role. Returns the final feed's result (DEV_PENDING or DEV_ERROR). */
-static int send_plan(device_session_t *s, const uint8_t *buf, size_t len)
+/* Fragments buf as MSG2_PLAN, at most frag_max bytes each (same shape as server_session.c's send_fragmented() at frag_max = FRAME_MAX_PAYLOAD - PLAN2_FRAG_HDR), straight into device_session_feed() since this test plays the server's role; no MSG2_PLAN_END. Returns the last feed's result. */
+static int send_frags(device_session_t *s, const uint8_t *buf, size_t len, size_t frag_max)
 {
     size_t off = 0;
-    const size_t max_body = FRAME_MAX_PAYLOAD - PLAN2_FRAG_HDR;
     int rc = DEV_PENDING;
 
     while (off < len) {
         uint8_t frag[FRAME_MAX_PAYLOAD];
         uint16_t o16 = (uint16_t)off;
-        uint16_t flen = (uint16_t)(len - off < max_body ? len - off : max_body);
+        uint16_t flen = (uint16_t)(len - off < frag_max ? len - off : frag_max);
         memcpy(frag, &o16, 2);
         memcpy(frag + 2, &flen, 2);
         memcpy(frag + PLAN2_FRAG_HDR, buf + off, flen);
@@ -105,6 +104,14 @@ static int send_plan(device_session_t *s, const uint8_t *buf, size_t len)
         if (rc != DEV_PENDING) return rc;
         off += flen;
     }
+    return rc;
+}
+
+/* The whole plan the way the server sends it, closed by MSG2_PLAN_END. Returns the final feed's result (DEV_PENDING or DEV_ERROR). */
+static int send_plan(device_session_t *s, const uint8_t *buf, size_t len)
+{
+    int rc = send_frags(s, buf, len, FRAME_MAX_PAYLOAD - PLAN2_FRAG_HDR);
+    if (rc != DEV_PENDING) return rc;
     return device_session_feed(s, MSG2_PLAN_END, NULL, 0);
 }
 
@@ -521,6 +528,90 @@ static int t2_forged_trial(void)
     return 0;
 }
 
+/* A fresh device mid-session, and an honest plan for it in g_planbuf. */
+static int fresh_plan(flash_t *f, cap_t *cap, device_session_t *s, const char *name, size_t *plan_len)
+{
+    meta_t m;
+
+    if (open_dev(f, cap, name) < 0) return -1;
+    if (device_session_start(s, f, cap_send, cap, cap_log, cap, NULL) != DEV_PENDING) return -1;
+    if (build_target(&tgt, 2, 2) < 0) return -1;
+    meta_load(f, &m);
+    return build_plan(f, m.active_slot, tgt.img, g_planbuf, sizeof g_planbuf, plan_len);
+}
+
+/* Sends g_planbuf's first len bytes in frag_max-byte fragments, then PLAN_END, and checks the
+ * refusal: reason want, and its NAK sent only at PLAN_END (docs/DESIGN.md 6: one reply per plan). */
+static int expect_stream_refusal(device_session_t *s, cap_t *cap, size_t len, size_t frag_max,
+                                 format2_err_t want)
+{
+    REQUIRE(send_frags(s, g_planbuf, len, frag_max) == DEV_PENDING,
+            "the session ended before PLAN_END: %s", s->error);
+    REQUIRE(cap->acks == 0 && cap->naks == 0, "the device replied before PLAN_END");
+    REQUIRE(device_session_feed(s, MSG2_PLAN_END, NULL, 0) == DEV_ERROR, "the plan was accepted");
+    REQUIRE(cap->naks == 1 && cap->last_nak == (int)want, "%d NAK(s), last code %d, expected one NAK %d",
+            cap->naks, cap->last_nak, (int)want);
+    REQUIRE(strstr(s->error, format2_err_str(want)), "wrong reason: %s", s->error);
+    return 0;
+}
+
+/* The session takes the plan as a stream (SPEC.md 5.3): a step split across any fragment
+ * boundary still applies, and a stream that breaks the framing rules is refused. */
+static int t2_stream(void)
+{
+    flash_t f;
+    cap_t cap;
+    device_session_t s;
+    size_t plan_len;
+    static step_info_t steps[SECTORS_SLOT * 2 + 4];
+    uint8_t flashbuf[FORMAT2_CHUNK_LEN];
+    int n, w = -1;
+
+    /* (a) one byte per fragment: every head, every WRITE's data and the header itself split */
+    REQUIRE(fresh_plan(&f, &cap, &s, "t2_stream_1b", &plan_len) == 0, "cannot build the plan");
+    REQUIRE(send_frags(&s, g_planbuf, plan_len, 1) == DEV_PENDING, "1-byte fragments: %s", s.error);
+    REQUIRE(device_session_feed(&s, MSG2_PLAN_END, NULL, 0) == DEV_PENDING && cap.acks == 1,
+            "1-byte fragments did not stage: %s", s.error);
+    REQUIRE(device_session_feed(&s, MSG2_COMMIT, NULL, 0) == DEV_STAGED, "the plan was not armed");
+    cap.log[0] = 0;
+    REQUIRE(bootloader_boot(&f, cap_log, &cap, NULL) == 0, "boot: %s", f.err.msg);
+    REQUIRE(strstr(cap.log, "trial boot"), "the plan sent byte by byte did not trial-boot:\n%s", cap.log);
+    flash_file_close(&f);
+
+    /* (b) a WRITE whose count is not one chunk: refused from its head, before any of its data. 0xFFFF
+     * would run far past the session's one-step buffer if the head check were missing. */
+    REQUIRE(fresh_plan(&f, &cap, &s, "t2_stream_count", &plan_len) == 0, "cannot build the plan");
+    n = parse_steps(g_planbuf + CHUNKY_PLAN_HEADER_LEN, plan_len - CHUNKY_PLAN_HEADER_LEN,
+                    steps, (int)(sizeof steps / sizeof steps[0]));
+    for (int k = 0; k < n; k++) {
+        if (steps[k].op == CHUNKY_STEP_WRITE) { w = k; break; }
+    }
+    REQUIRE(w >= 0, "the plan has no WRITE");
+    g_planbuf[CHUNKY_PLAN_HEADER_LEN + steps[w].off + 3] = 0xFF;   /* count, u16 LE */
+    g_planbuf[CHUNKY_PLAN_HEADER_LEN + steps[w].off + 4] = 0xFF;
+    if (expect_stream_refusal(&s, &cap, plan_len, FRAME_MAX_PAYLOAD - PLAN2_FRAG_HDR, FORMAT2_EDATALEN) < 0)
+        return -1;
+    flash_read(&f, slot_base(SLOT_B) + (size_t)steps[w].idx * FORMAT2_CHUNK_LEN, flashbuf, FORMAT2_CHUNK_LEN);
+    for (size_t i = 0; i < sizeof flashbuf; i++)
+        REQUIRE(flashbuf[i] == 0xFF, "the refused WRITE's chunk %u was programmed", (unsigned)steps[w].idx);
+    flash_file_close(&f);
+
+    /* (c) one byte past the body length */
+    REQUIRE(fresh_plan(&f, &cap, &s, "t2_stream_trailing", &plan_len) == 0, "cannot build the plan");
+    REQUIRE(plan_len < sizeof g_planbuf, "no room for a trailing byte");
+    g_planbuf[plan_len] = CHUNKY_STEP_ERASE;
+    if (expect_stream_refusal(&s, &cap, plan_len + 1, FRAME_MAX_PAYLOAD - PLAN2_FRAG_HDR, FORMAT2_ELENGTH) < 0)
+        return -1;
+    flash_file_close(&f);
+
+    /* (d) the body one byte short of its length */
+    REQUIRE(fresh_plan(&f, &cap, &s, "t2_stream_short", &plan_len) == 0, "cannot build the plan");
+    if (expect_stream_refusal(&s, &cap, plan_len - 1, FRAME_MAX_PAYLOAD - PLAN2_FRAG_HDR, FORMAT2_ELENGTH) < 0)
+        return -1;
+    flash_file_close(&f);
+    return 0;
+}
+
 /* Orthogonal to the wire format: the meta bank's own HMAC (lib/flash.c), unaffected by the format2 migration beyond the harness it shares with everything above. */
 static int t_meta_tampered(void)
 {
@@ -576,7 +667,7 @@ int main(int argc, char **argv)
 
     static int (*const cases[])(void) = {
         t2_honest, t2_bad_seal, t2_bad_scheme, t2_step_order, t2_descriptor_swap, t2_not_confirmed,
-        t2_rollback_floor, t2_forged_trial, t_meta_tampered,
+        t2_rollback_floor, t2_forged_trial, t2_stream, t_meta_tampered,
     };
     int bad = 0, n = (int)(sizeof cases / sizeof *cases);
     for (int i = 0; i < n; i++)
