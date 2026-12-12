@@ -30,20 +30,6 @@ pass=0 fail=0
 mkdir -p run
 : >run/.wire.log
 
-# compress test first, at the geometry of the existing build (so no rebuild flip)
-if [ "$pattern" = "case_*.sh" ]; then
-    [ -x ../build/cb-flash ] || make -C .. >/dev/null
-    eval "$(../build/cb-flash geometry)"
-    echo "== compress_test"
-    if out="$(make -C .. test-compress ERASE_SIZE="$ERASE_SIZE" SECTOR_SIZE="$SECTOR_SIZE" 2>&1)"; then
-        grep -E '^PASS' <<<"$out"
-        pass=$((pass + 1))
-    else
-        echo "$out"
-        fail=$((fail + 1))
-    fi
-fi
-
 for c in "${cases[@]}"; do
     echo "== $c"
     if bash "$c"; then

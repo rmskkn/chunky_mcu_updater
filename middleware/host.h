@@ -16,6 +16,8 @@ void     rnd_bytes(uint8_t *out, size_t len);
 
 /* Monotonic wall clock in milliseconds, for the phase timers. */
 double   now_ms(void);
+/* The same clock in microseconds, wrapping at 2^32: device_stats_t.clock_us. */
+uint32_t now_us(void);
 
 /* True when CB_MACHINE is set, which turns on the parseable STATS/SAVE/TIME
  * lines the scripts read. Off by default so a run is readable. */

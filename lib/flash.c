@@ -85,7 +85,7 @@ int flash_write_app_sector(flash_t *f, int slot, int active_slot,
         return err_set(&f->err, "flash: sector %u outside the partition", index);
     if (slot == active_slot)
         return err_set(&f->err, "flash: refusing to write slot %d, it is the active slot "
-                       "(DESIGN.md section 8 apply invariant)", slot);
+                       "(docs/DESIGN.md section 8 apply invariant)", slot);
     size_t off = slot_base(slot) + (size_t)index * SECTOR_SIZE;
 
     for (int u = 0; u < SECTOR_SIZE / ERASE_SIZE; u++)
@@ -142,7 +142,7 @@ void meta_reset_plan(meta_t *m)
     memset(m->src_slot, 0, sizeof m->src_slot);
     memset(m->src_index, 0, sizeof m->src_index);
     memset(m->target_hash, 0, sizeof m->target_hash);
-    /* active_slot, magic, generation, mac, last_result: untouched. */
+    /* active_slot, magic, generation, mac, last_result, security_floor: untouched; security_floor must survive every plan cycle, even a failed one. */
 }
 
 /* mac = HMAC(dev_key, m with mac zeroed). -1 if there is no identity to take
@@ -158,13 +158,22 @@ static int meta_mac(flash_t *f, const meta_t *m, uint8_t out[SHA256_LEN])
     return 0;
 }
 
+/* 1 if a and b match. Takes the same time wherever they differ, so a
+ * caller timing bank_valid() cannot recover a MAC one byte at a time. */
+static int ct_equal(const uint8_t *a, const uint8_t *b, size_t n)
+{
+    uint8_t d = 0;
+    for (size_t i = 0; i < n; i++) d |= (uint8_t)(a[i] ^ b[i]);
+    return d == 0;
+}
+
 static int bank_valid(flash_t *f, int bank, meta_t *out)
 {
     meta_t m;
     uint8_t want[SHA256_LEN];
     flash_read(f, BANK_META(bank), &m, sizeof m);
     if (m.magic != META_MAGIC) return 0;
-    if (meta_mac(f, &m, want) < 0 || memcmp(want, m.mac, SHA256_LEN)) return 0;
+    if (meta_mac(f, &m, want) < 0 || !ct_equal(want, m.mac, SHA256_LEN)) return 0;
     if (out) memcpy(out, &m, sizeof m);
     return 1;
 }

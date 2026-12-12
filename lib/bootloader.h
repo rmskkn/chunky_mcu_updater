@@ -5,12 +5,12 @@
 #include "stats.h"
 #include "util.h"
 
-/* The bootloader's apply/verify/trial-boot step (DESIGN.md sections 7, 8).
+/* The bootloader's apply/verify/trial-boot step (docs/DESIGN.md sections 7, 8).
  * It shares nothing with the update session (device.h) but flash and the
  * meta bank: no transport, no protocol messages. */
 
 /* Applies whatever the session staged, then decides whether the result is
- * bootable (DESIGN.md sections 7-8). stats may be NULL. 0, or -1 if the
+ * bootable (docs/DESIGN.md sections 7-8). stats may be NULL. 0, or -1 if the
  * result could not be recorded in flash (the reason in f->err); a plan that
  * fails to apply, an image that fails to verify, or a trial that runs out
  * of attempts is a recorded outcome, not an error.
@@ -28,8 +28,7 @@
  * chosen over a single-call simplified resolution because it is what lets
  * a shell-level test (this repo has no unit-test harness in C) exercise
  * the confirm/retry/revert paths with the real cb-client binary: see
- * src/client.c's --boot-only / --confirm-only / --no-confirm flags. */
-int  bootloader_boot(flash_t *f, const uint8_t root_key[32],
-                     log_fn log, void *log_ctx, device_stats_t *stats);
+ * src/client.c's --boot-only / --confirm-only / --no-confirm flags. No key parameter: format2 (scheme 2, SPEC.md 4.2) is unsigned, needs none. */
+int  bootloader_boot(flash_t *f, log_fn log, void *log_ctx, device_stats_t *stats);
 
 #endif

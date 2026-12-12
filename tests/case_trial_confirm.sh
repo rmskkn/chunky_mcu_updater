@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A/B trial boot that succeeds: after a plan applies and verifies, the
-# bootloader boots the pending slot on trial (DESIGN.md section 7 steps
+# bootloader boots the pending slot on trial (docs/DESIGN.md section 7 steps
 # 4-5) rather than committing immediately. The application (here, the test
 # itself, standing in for it) then calls cb_confirm() -- device_confirm(),
 # cb-client's --confirm-only -- exactly once, which promotes active_slot
